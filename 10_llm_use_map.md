@@ -12,6 +12,7 @@ How to read it: *Value* = what the user gains. *Risk* = what can go wrong. *Type
 | Skills | A saved instruction plus the tools it may use (can only narrow rights) | Built |
 | Inbox: emails and meetings | Reads a text and proposes changes (deal signed, lost, slipping, extension, leave, request) | Built, stub-tested |
 | Draft email, prepare staffing plan | Prepares a draft or a plan for a person to confirm | Built |
+| Alerts: answer to a Slack question | Small model reads the answer and suggests resolve, keep open or ask again; the person decides | Built, stub-tested, no key |
 
 Not model-based today (on purpose): alerts, daily briefing, match score, availability, forecasts. They are rules, so they are cheap, repeatable and explainable.
 

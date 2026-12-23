@@ -298,3 +298,78 @@ describe('search by meaning', () => {
     expect(await runTool('search_by_meaning', { query: 'x', type: 'people' }, leadership)).toHaveProperty('error');
   });
 });
+
+describe('alert follow-up', () => {
+  const stage = async (viewer: Parameters<typeof import('@/services/alerts').alertsFor>[0], key: string) => {
+    const { alertFor } = await import('@/services/alerts');
+    return alertFor(viewer, key);
+  };
+  const proposalStub = (outcome: string): ChatModel => ({ complete: async () => ({ content: JSON.stringify({ outcome, summary: 'Rates were cut.' }), toolCalls: [] }) });
+
+  it('a question on Slack puts the alert on hold, once, and the answer comes back to the person who asked', async () => {
+    const { alertsFor } = await import('@/services/alerts');
+    const { proposedAsk, sendAsk, recordReply, changeStatus } = await import('@/services/alert-actions');
+    const { listSlack, listAlertAsks } = await import('@/db/store');
+
+    const target = alertsFor(manager).find((a) => proposedAsk(manager, a));
+    expect(target, 'the manager has an alert that proposes a question').toBeDefined();
+    const spec = proposedAsk(manager, target!)!;
+    expect(spec.text).not.toMatch(/\$|%|daily rate/i); // no figures in a message
+
+    sendAsk(manager, target!.key, spec.text);
+    expect((await stage(manager, target!.key)).stage).toBe('waiting');
+    expect(listSlack().find((m) => m.channel === spec.channel)?.status).toBe('simulated'); // a direct message never leaves the app
+    expect(() => sendAsk(manager, target!.key, spec.text)).toThrow(); // one question at a time
+
+    const ask = listAlertAsks().find((a) => a.alertKey === target!.key)!;
+    expect(await recordReply(manager, ask.id, 'Rates were cut in November to win the extension.', proposalStub('resolve'))).toMatchObject({ outcome: 'resolve' });
+    const answered = await stage(manager, target!.key);
+    expect(answered.stage).toBe('replied');
+    expect(answered.ask?.proposal?.summary).toBe('Rates were cut.');
+
+    changeStatus(manager, target!.key, 'resolve', 'Explained by the extension discount');
+    const { alertsFor: list } = await import('@/services/alerts');
+    expect(list(manager).some((a) => a.key === target!.key)).toBe(false);
+    const closed = list(manager, 'closed').find((a) => a.key === target!.key);
+    expect(closed?.stage).toBe('resolved');
+    expect(closed?.case).toMatchObject({ ownerId: manager.userId, note: 'Explained by the extension discount' });
+  });
+
+  it('an answer the model cannot read still gets saved, with no suggestion', async () => {
+    const { alertsFor } = await import('@/services/alerts');
+    const { proposedAsk, sendAsk, recordReply } = await import('@/services/alert-actions');
+    const { listAlertAsks } = await import('@/db/store');
+    const target = alertsFor(manager).find((a) => proposedAsk(manager, a))!;
+    sendAsk(manager, target.key, 'Hi, any news?');
+    const ask = listAlertAsks().find((a) => a.alertKey === target.key)!;
+    const broken: ChatModel = { complete: async () => ({ content: 'not json', toolCalls: [] }) };
+    expect(await recordReply(manager, ask.id, 'Yes, it is fine.', broken)).toBeUndefined();
+    expect((await stage(manager, target.key)).ask?.replyText).toBe('Yes, it is fine.');
+  });
+
+  it('nobody can touch an alert they cannot see, and the status is shared', async () => {
+    const { alertsFor } = await import('@/services/alerts');
+    const { changeStatus } = await import('@/services/alert-actions');
+    const rolloff = alertsFor(manager).find((a) => a.ruleId === 'rolloff')!;
+    expect(() => changeStatus({ userId: 'al-nobody', role: 'account_lead' }, rolloff.key, 'resolve')).toThrow();
+    changeStatus(manager, rolloff.key, 'seen');
+    const other = { userId: 'sm-other', role: 'staffing_manager' as const, locationId: manager.locationId };
+    expect(alertsFor(other).find((a) => a.key === rolloff.key)?.stage).toBe('seen');
+    expect(alertsFor(other).find((a) => a.key === rolloff.key)?.case?.ownerId).toBe(manager.userId);
+  });
+
+  it('an alert whose cause is gone is archived, stays readable, and comes back if the cause comes back', async () => {
+    const { alertsFor } = await import('@/services/alerts');
+    const { saveAlertCase } = await import('@/db/store');
+    const gone = { ...alertsFor(manager)[0], key: 'rolloff:vanished-deal', title: 'Vanished deal ends soon' };
+    saveAlertCase(manager.userId, gone, '2027-01-11', { status: 'seen' });
+    const archived = alertsFor(manager, 'closed').find((a) => a.key === gone.key);
+    expect(archived?.stage).toBe('archived');
+    expect(archived?.case?.archiveReason).toBe('cleared');
+    expect(alertsFor(manager).some((a) => a.key === gone.key)).toBe(false);
+
+    const active = alertsFor(manager).find((a) => a.stage === 'new')!;
+    saveAlertCase('system', active, '2027-01-11', { status: 'archived', archiveReason: 'cleared' });
+    expect(alertsFor(manager).find((a) => a.key === active.key)?.stage).toBe('new');
+  });
+});

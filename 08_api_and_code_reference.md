@@ -35,7 +35,7 @@ Rules that hold everywhere:
 | `/planning` | Staffing manager (own location), Leadership (all or one location) | Timeline per person or agenda of starts and ends: zoom, filters (person, client, team, skill and level, who is available between two dates, who starts or ends soon, free today); state kept in the address (`?q=&client=&skill=&level=&from=&to=&free=&focus=&group=&color=&mode=`), group by team / client / seniority / time zone, colours by status / client / time-zone overlap / remote vs on-site |
 | `/leadership/clients` | Leadership | Clients with revenue (12 months), margin, open roles and next end; filter by location, sort; click a client to see its deals. The lowest level Leadership drills down to |
 | `/connectors` | Leadership | Catalogue of tools to plug in: status, settings present or missing, how to connect |
-| `/alerts` | all | Open alerts, snoozed/dismissed, rules and thresholds (edit: Leadership), history |
+| `/alerts` | all | Open alerts (filter by status), snoozed/dismissed, resolved and archived, rules and thresholds (edit: Leadership), history; ask on Slack, record the answer, resolve |
 | `/deals`, `/deals/[id]` | all (account lead: own deals) | Deal list by status; detail with roles, people, candidates, request form |
 | `/people`, `/people/[id]` | all (filtered by rights) | People list and profile (cost shown to Leadership only) |
 | `/plans/[id]` | Staffing manager, Leadership | A staffing plan: proposed person per open role, "Apply" per line |
@@ -54,7 +54,8 @@ All routes are `POST`, JSON in, JSON out. Errors return `{ "error": "..." }` wit
 |---|---|---|---|---|
 | `/api/embeddings/sync` | Leadership | none | Updates the search-by-meaning index (only new or changed texts go to the model) | `{ embedded, unchanged, removed, tokens, status }` |
 | `/api/session` | anyone (demo) | `{ userId }` | Sets the `ce_user` cookie | `{ home }` |
-| `/api/alerts/state` | all | `{ key, action: acknowledge \| snooze \| dismiss \| reopen, note? }` | Stores the state for **this user only**; snooze = 7 days | `{ ok }` |
+| `/api/alerts/state` | anyone who can see the alert | `{ key, action: seen \| snooze \| dismiss \| resolve \| reopen, note? }` | Changes the **shared** status; the user becomes the owner; snooze = 7 days; 400 if the alert is not visible to them | `{ ok }` |
+| `/api/alerts/ask` | anyone who can see the alert | `{ action: send, key, text }` or `{ action: reply, askId, text }` | `send`: simulated Slack direct message to the person the alert proposes, alert goes to "waiting for a reply"; `reply`: stores the answer received, the small model may suggest what to do | `{ ok, proposal? }` |
 | `/api/alerts/rules` | Leadership | `{ id, enabled, params }` | Saves thresholds of one rule (unknown params ignored); alerts recompute | `{ ok }` |
 | `/api/plans` | Staffing manager, Leadership | `{ dealId }` | Creates a draft plan: best free person per open role, from the caller's own pool | `{ id }` |
 | `/api/plans/[id]/apply` | Staffing manager, Leadership | `{ roleId, personId }` | Applies **one** line: creates the assignment. Only for signed deals, empty roles, and (staffing manager) people of his own location | `{ ok }` |
@@ -89,7 +90,7 @@ All routes are `POST`, JSON in, JSON out. Errors return `{ "error": "..." }` wit
 | `forecast.ts` | `extensionProbability` (rules, with reasons), `rollOffs` |
 | `timezone.ts` | `overlapHours`, `estimatedTravelHours` |
 | `targets.ts` | `targetValue`, `staffingTarget`, `targetStatus` (on-track / at-risk within 5 pts / off-track) |
-| `alerts/` | `RULES` (catalogue, section 5), `computeAlerts`, `visibleTo`; one function per rule in `staffing-rules.ts` and `business-rules.ts` |
+| `alerts/` | `RULES` (catalogue, section 5), `computeAlerts`, `visibleTo`; one function per rule in `staffing-rules.ts` and `business-rules.ts`; `workflow.ts` (stages, delays), `followups.ts` (the question an alert proposes) |
 
 ### `db/` - storage
 
@@ -117,7 +118,8 @@ Tables: reference data `locations, skills, sectors, people, clients, deals, deal
 | `leadership-clients.ts` | `buildLeadershipClients`: one row per client with its deals, no person |
 | `planning-view.ts` | `buildPlanning`, `slimPlanning` / `expandPlanning` (light data for the browser): one row per person with missions and absences on lanes, next start or end, time zones; no cost, no deal value |
 | `connectors.ts` | `listConnectors`: the catalogue and the status of each tool (reads settings, never shows values) |
-| `alerts.ts` | `alertsFor(viewer)`: computed alerts (cached) + the viewer's own states + open requests |
+| `alerts.ts` | `alertsFor(viewer, view)`: computed alerts (cached) + open requests + their shared follow-up (case, latest question); archives alerts whose cause is gone; views open / hidden / closed |
+| `alert-actions.ts` | `changeStatus`, `proposedAsk`, `sendAsk`, `recordReply`, `proposeOutcome` (small model, optional) |
 | `plans.ts` | `createPlan`, `applyPlanLine` |
 | `email.ts` | `draftForDeal`, `simulateSend`, `sendTest`, `realSendConfigured` |
 | `ingest.ts` | `extractChanges`, `describeChange`, `changesFor`, `acceptChange`, `rejectChange` (emails and meeting transcripts) |
@@ -164,7 +166,7 @@ Tables: reference data `locations, skills, sectors, people, clients, deals, deal
 | `client-concentration` | One client is a large share of revenue | 10% | Leadership |
 | `request-waiting` | A staffing request is still open (built from requests, not a rule) | none | Staffing manager, Leadership |
 
-The audience of each alert comes from this catalogue only (`domain/alerts/rules.ts`). **Leadership sees aggregated business alerts and goes down to clients, never to a single person**: its alerts name no person and link to `/leadership/clients`, `/leadership/staffing` or `/leadership/revenue` (`leadershipLink`). A user acknowledging, snoozing or dismissing an alert only changes **their own** view (`alert_states`).
+The audience of each alert comes from this catalogue only (`domain/alerts/rules.ts`). **Leadership sees aggregated business alerts and goes down to clients, never to a single person**: its alerts name no person and link to `/leadership/clients`, `/leadership/staffing` or `/leadership/revenue` (`leadershipLink`). The status of an alert (seen, waiting for a reply, snoozed, dismissed, resolved, archived) is **shared** by everybody who sees it (`alert_cases`, `alert_asks`); see doc 05, section 3.
 
 ## 6. Environment variables
 
@@ -189,6 +191,6 @@ Found while documenting the code. None blocks the demo; all are candidates for t
 | Roll-off | "Nothing next" only looks at assignments starting after the deal ends; a person already on another assignment across that date still counts as free |
 | Pipeline coverage | Free capacity ignores absences, holidays and contract % |
 | Audit | `saveProposedChange` (so the assistant's `create_staffing_request`) writes no audit entry; the human decision that follows does |
-| Alert states | `/api/alerts/state` accepts any key without checking the alert exists |
+| Alert follow-up | Answers to Slack questions are typed in by a person; nothing reads Slack yet. Tables added after the first release are created when the database opens but never altered: a change of columns needs `npm run seed` |
 | Dead code | `monthlyRevenue` (domain), `dealDays` (manager view), `planPeriodEnd` (plans) are not used |
 | Seed | `createDatabase` deletes the existing database file (that is its job); never call it on a database you want to keep |

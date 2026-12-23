@@ -70,6 +70,14 @@ Last updated: 2026-12-22. Items marked **to validate** need Jean's go before any
 - [ ] Open `deck/cats-eye-presentation.pptx` (14 slides) in PowerPoint and check the layout: never rendered here (no LibreOffice); slides 5, 7, 10 and 12 first
 - [ ] Old one-pager: `deck/cats-eye-architecture-flows.pptx` (2 slides)
 
+## Alert follow-up: next steps
+
+- [ ] Read the answers from real Slack: a Slack app with a bot token, the scopes to read direct messages, and the events endpoint (the webhook of today only posts to one channel); then `recordReply` is called by the endpoint instead of by a person
+- [ ] Questions to other tools than Slack (email, Teams); the same `alert_asks` table can hold them
+- [ ] "Create a hiring plan" as an action on the skill-gap alert (reuse the forecast hiring needs)
+- [ ] Delays (3 days, 14 days) editable on the rules page
+- [ ] Questions for more alert types (weak match, long bench) once the right person to ask is decided
+
 ## Not verified yet
 
 - [ ] Mistral (chat, skills, text reading), Resend and Slack paths: only tested with stubs, no keys set (Jean puts them in `app/.env.local`)

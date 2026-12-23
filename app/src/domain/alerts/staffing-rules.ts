@@ -41,7 +41,7 @@ export function rolloffAlerts(ctx: RuleContext): Alert[] {
     const daysLeft = Math.round((Date.parse(r.end) - Date.parse(today)) / 86_400_000);
     const locations = [...new Set(free.map((p) => p.locationId))];
     alerts.push({
-      key: `rolloff:${r.deal.id}`, ruleId: 'rolloff', date: r.end,
+      key: `rolloff:${r.deal.id}`, ruleId: 'rolloff', dealId: r.deal.id, date: r.end,
       severity: daysLeft <= params.criticalDays ? 'critical' : 'warning',
       audience: ['staffing_manager', 'leadership'], locationId: locations.length === 1 ? locations[0] : undefined,
       accountLeadId: r.deal.accountLeadId,
@@ -127,7 +127,7 @@ export function unfilledRoleAlerts(ctx: RuleContext): Alert[] {
       };
     });
     return {
-      key: `unfilled-role:${deal.id}`, ruleId: 'unfilled-role', date: deal.start,
+      key: `unfilled-role:${deal.id}`, ruleId: 'unfilled-role', dealId: deal.id, date: deal.start,
       severity: started && worstCoverage < 0.5 ? 'critical' : 'warning',
       audience: ['staffing_manager', 'account_lead', 'leadership'], accountLeadId: deal.accountLeadId,
       title: `${deal.name}: ${plural(roles.length, 'role')} ${started ? 'open' : `to fill, starts ${deal.start}`}`,

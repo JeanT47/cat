@@ -6,6 +6,8 @@ import crypto from 'node:crypto';
 import { db } from './client';
 import { invalidateSnapshot } from './repository';
 import type { RuleSetting } from '@/domain/alerts/engine';
+import type { Alert } from '@/domain/alerts/types';
+import type { AlertAsk, AlertCase, ArchiveReason, CaseStatus, ReplyProposal } from '@/domain/alerts/workflow';
 import { RULES } from '@/domain/alerts/rules';
 import type { EmbeddingKind } from '@/domain/semantic';
 import type { Role } from '@/domain/types';
@@ -42,30 +44,72 @@ export function saveRuleSetting(actor: string, id: string, enabled: boolean, par
   audit(actor, 'alert-rule.update', id, { enabled, params: clean });
 }
 
-export interface AlertState {
-  status: 'acknowledged' | 'snoozed' | 'dismissed';
-  snoozedUntil?: string;
-  note?: string;
+/** Every alert case (shared by all users), keyed by alert key. Alerts with no case are new. */
+export function loadAlertCases(): Record<string, AlertCase> {
+  const cases: Record<string, AlertCase> = {};
+  for (const r of db().prepare('SELECT * FROM alert_cases').all() as Row[]) {
+    cases[r.alert_key] = {
+      key: r.alert_key, status: r.status, ownerId: r.owner_id ?? undefined, note: r.note ?? undefined, snoozedUntil: r.snoozed_until ?? undefined,
+      updatedAt: r.updated_at, updatedOn: r.updated_on, updatedBy: r.updated_by, archiveReason: r.archive_reason ?? undefined, alert: JSON.parse(r.alert_json),
+    };
+  }
+  return cases;
 }
 
-/** Reads one user's acknowledged, snoozed or dismissed alerts, keyed by alert key. Alert states are per user. */
-export function loadAlertStates(userId: string): Record<string, AlertState> {
-  const states: Record<string, AlertState> = {};
-  for (const r of db().prepare('SELECT * FROM alert_states WHERE user_id = ?').all(userId) as Row[]) {
-    states[r.alert_key] = { status: r.status, snoozedUntil: r.snoozed_until ?? undefined, note: r.note ?? undefined };
-  }
-  return states;
+/**
+ * Sets the shared status of an alert (the alert is stored with it, to stay readable after its cause is gone).
+ * The owner and the note stay as they were unless new ones are given. Always writes an audit entry.
+ */
+export function saveAlertCase(actor: string, alert: Alert, today: string, change: { status: CaseStatus; ownerId?: string; note?: string; snoozedUntil?: string; archiveReason?: ArchiveReason }): void {
+  db().prepare(`INSERT INTO alert_cases (alert_key, status, owner_id, note, snoozed_until, updated_at, updated_on, updated_by, archive_reason, alert_json) VALUES (?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(alert_key) DO UPDATE SET status = excluded.status, owner_id = COALESCE(excluded.owner_id, owner_id),
+      note = COALESCE(excluded.note, note), snoozed_until = excluded.snoozed_until, updated_at = excluded.updated_at, updated_on = excluded.updated_on,
+      updated_by = excluded.updated_by, archive_reason = excluded.archive_reason, alert_json = excluded.alert_json`)
+    .run(alert.key, change.status, change.ownerId ?? null, change.note ?? null, change.snoozedUntil ?? null, now(), today, actor, change.archiveReason ?? null, JSON.stringify(alert));
+  audit(actor, `alert.${change.status}`, alert.key, { note: change.note, archiveReason: change.archiveReason });
 }
 
-/** Sets a user's state on an alert, or reopens it when `state` is null. Always writes an audit entry. */
-export function setAlertState(userId: string, key: string, state: AlertState | null): void {
-  if (!state) {
-    db().prepare('DELETE FROM alert_states WHERE alert_key = ? AND user_id = ?').run(key, userId);
-  } else {
-    db().prepare('INSERT INTO alert_states VALUES (?,?,?,?,?,?) ON CONFLICT(alert_key, user_id) DO UPDATE SET status = excluded.status, snoozed_until = excluded.snoozed_until, note = excluded.note, updated_at = excluded.updated_at')
-      .run(key, userId, state.status, state.snoozedUntil ?? null, state.note ?? null, now());
-  }
-  audit(userId, `alert.${state?.status ?? 'reopen'}`, key, state ?? {});
+/** Makes an alert new again: its case is removed (the audit trail keeps the history). */
+export function clearAlertCase(actor: string, key: string): void {
+  db().prepare('DELETE FROM alert_cases WHERE alert_key = ?').run(key);
+  audit(actor, 'alert.reopen', key, {});
+}
+
+const toAsk = (r: Row): AlertAsk => ({
+  id: r.id, alertKey: r.alert_key, askedBy: r.asked_by, askedAt: r.asked_at, askedOn: r.asked_on, recipientId: r.recipient_id, messageId: r.message_id,
+  question: r.question, dueDate: r.due_date, replyText: r.reply_text ?? undefined, repliedAt: r.replied_at ?? undefined, repliedOn: r.replied_on ?? undefined,
+  repliedBy: r.replied_by ?? undefined, proposal: r.proposal ? JSON.parse(r.proposal) : undefined,
+});
+
+/** All questions asked about alerts, oldest first. */
+export function listAlertAsks(): AlertAsk[] {
+  return (db().prepare('SELECT * FROM alert_asks ORDER BY asked_at, rowid').all() as Row[]).map(toAsk);
+}
+
+/** One question, or undefined. */
+export function getAlertAsk(id: string): AlertAsk | undefined {
+  const row = db().prepare('SELECT * FROM alert_asks WHERE id = ?').get(id) as Row | undefined;
+  return row && toAsk(row);
+}
+
+/** Records a question that was sent (simulated or real) about an alert. */
+export function createAlertAsk(actor: string, input: { alertKey: string; recipientId: string; messageId: string; question: string; today: string; dueDate: string }): AlertAsk {
+  const id = newId('ask');
+  db().prepare('INSERT INTO alert_asks (id, alert_key, asked_by, asked_at, asked_on, recipient_id, message_id, question, due_date) VALUES (?,?,?,?,?,?,?,?,?)')
+    .run(id, input.alertKey, actor, now(), input.today, input.recipientId, input.messageId, input.question, input.dueDate);
+  audit(actor, 'alert.ask', input.alertKey, { askId: id, recipient: input.recipientId });
+  return getAlertAsk(id) as AlertAsk;
+}
+
+/** Stores the answer received to a question. */
+export function saveAlertReply(actor: string, askId: string, text: string, today: string): void {
+  db().prepare('UPDATE alert_asks SET reply_text = ?, replied_at = ?, replied_on = ?, replied_by = ? WHERE id = ?').run(text, now(), today, actor, askId);
+  audit(actor, 'alert.reply', askId, {});
+}
+
+/** Stores what the model suggests to do with an answer. */
+export function saveReplyProposal(askId: string, proposal: ReplyProposal): void {
+  db().prepare('UPDATE alert_asks SET proposal = ? WHERE id = ?').run(JSON.stringify(proposal), askId);
 }
 
 // ---------- staffing requests ----------

@@ -8,6 +8,7 @@ import { listRequests, listSlack } from '@/db/store';
 import type { Viewer } from '@/domain/alerts/engine';
 import type { Severity } from '@/domain/alerts/types';
 import { RULES } from '@/domain/alerts/rules';
+import { needsAttention } from '@/domain/alerts/workflow';
 import { alertsFor } from './alerts';
 import { changesFor } from './ingest';
 
@@ -27,7 +28,7 @@ const SEVERITY_RANK: Record<Severity, number> = { critical: 0, warning: 1, info:
 
 /** One item per rule that has open alerts (the worst severity wins); a single alert links straight to its own page. */
 function alertItems(viewer: Viewer): BriefingItem[] {
-  const open = alertsFor(viewer).filter((a) => a.state?.status !== 'acknowledged');
+  const open = alertsFor(viewer).filter((a) => needsAttention(a.stage));
   const items: BriefingItem[] = [];
   for (const rule of RULES) {
     const alerts = open.filter((a) => a.ruleId === rule.id);

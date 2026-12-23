@@ -61,6 +61,7 @@ To run it: see `app/README.md`.
 | 31 | Models by job (chat Large, Inbox Flash, small tasks Nano, search by meaning Embed, forecast Timestral off, transcription idea) and the token rationale are in the deck and in doc 10; a Run cost page (`/leadership/costs`, Leadership) estimates tokens per action and monthly cost from prices the user types (no price is stored). Embeddings (profiles, roles, missions) and one model setting per job are **built** (decision 32), waiting for a key |
 | 32 | Search by meaning: table `embeddings`, `npm run embeddings` or the Connectors button, 15% of the match score, assistant tool `search_by_meaning`, "Similar missions" on the deal page, "Compare: rules only" for manual validation; settings `MISTRAL_MODEL_CHAT / _INGEST / _SMALL / _EMBED` |
 | 33 | Performance review (doc 12): `npm run dev` uses Turbopack, the demand series and the date arithmetic are faster, a cache regression of the search by meaning is fixed; use `npm run prod` for demos |
+| 34 | Alert follow-up (doc 05, section 3): the status of an alert is shared (new, seen, waiting for a reply, reply received, no reply, resolved, archived, plus snoozed and dismissed) with an owner; an alert can ask a question on Slack (simulated direct message, editable, no figures) and waits 3 days for the answer; the small model only suggests what to do with the answer, a person decides; alerts whose cause is gone are archived at once, resolved ones after 14 days |
 
 ## Open questions
 

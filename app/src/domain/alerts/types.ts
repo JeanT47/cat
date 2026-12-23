@@ -15,6 +15,8 @@ export interface Alert {
   severity: Severity;
   /** Roles allowed to see this alert. */
   audience: Role[];
+  /** The deal concerned, when there is one: used to find who to ask about it. */
+  dealId?: string;
   /** For account leads: the lead who owns the client concerned. */
   accountLeadId?: string;
   /** For staffing managers: the location concerned. */

@@ -21,7 +21,7 @@ export default async function LeadershipStaffing({ searchParams }: { searchParam
   const view = buildStaffingView(ix, { period, dimension, filters });
 
   const active = ix.snapshot.assignments.filter((a) => a.start <= ix.snapshot.today && a.end >= ix.snapshot.today).length;
-  const weak = alertsFor(viewer, { includeHidden: true }).filter((a) => a.ruleId === 'weak-match').length;
+  const weak = [...alertsFor(viewer), ...alertsFor(viewer, 'hidden')].filter((a) => a.ruleId === 'weak-match').length;
   const base = '/leadership/staffing';
 
   return (

@@ -54,12 +54,25 @@ Severity: **info / warning / critical**. Default thresholds are editable (sectio
 
 Later (V1): **"Incoming need detected"** — an email or meeting transcript suggests a new need; the alert carries the extracted details for a human to confirm.
 
-## 3. Alert life cycle
+## 3. Alert life cycle (built, decision 34)
 
-`open` → `acknowledged` → `snoozed (until date)` → `resolved`
-- **Auto-resolved** when the underlying condition clears (e.g. the person gets staffed).
-- **Dismissed** by a user with a reason (kept for audit).
+The status is **shared**: everybody who can see an alert sees who is on it, what was asked and what was answered.
+
+```
+new → seen → waiting for a reply → reply received → resolved → archived
+                       └→ no reply (after 3 days) → ask again
+         snoozed (7 days) and dismissed are side exits
+```
+
+- **Who acts:** anyone who can see the alert (an action on an alert the user cannot see is refused). The person who acts becomes its owner.
+- **Ask on Slack:** some alerts propose a question to the account lead of the deal (low margin, contract ending, roll-off, unfilled role). The text is shown and editable, and says no figure (no margin, no rate). Sending is a **simulated direct message** (the Slack page shows it): a webhook cannot post direct messages, and nothing leaves the app. The alert goes to "waiting for a reply" with a due date (3 days). One question at a time per alert.
+- **The answer:** for now a person types in the answer received ("Record the answer"). The small model (if a key is set) reads it and **suggests** resolve, keep open or ask again; the person decides. No key: no suggestion, the person decides alone. Reading real Slack answers needs a Slack app (see TODO).
+- **No reply:** after 3 days without an answer, the alert shows "No reply" and offers "Ask again on Slack".
+- **Archiving, automatic:** (1) when the cause is gone (person staffed, margin back, request decided) the alert is archived at once, with the reason "cause is gone"; if the cause comes back, the alert is new again; (2) a resolved or dismissed alert is archived after 14 days. Archived alerts stay readable in "Resolved and archived" with who did what.
+- **Counter and home briefing** only count alerts that still call for an action: new, answered, or not answered in time. Seen and waiting alerts are being handled.
+- **Time:** ages and due dates use the app's own calendar (the demo has a fixed "today"), not the computer clock.
 - Duplicates are avoided with a stable key (rule + entity + period).
+- Delays are constants in `domain/alerts/workflow.ts` (`NO_REPLY_DAYS`, `ARCHIVE_AFTER_DAYS`, `SNOOZE_DAYS`).
 
 ## 4. The Alerts page
 
@@ -70,7 +83,7 @@ Later (V1): **"Incoming need detected"** — an email or meeting transcript sugg
 │  3 critical   │ ● CRITICAL  Unfilled role · Deal "…" · starts │
 │  8 warning    │   in 12 days · needs: LLM deployment (level 4)│
 │  14 info      │   Evidence ▸  Suggested: 3 candidates ▸       │
-│               │   [Acknowledge] [Snooze ▾] [Ask the assistant]│
+│               │   [Ask on Slack] [Resolve] [Snooze] [Assistant]│
 │ By type       ├──────────────────────────────────────────────┤
 │  Roll-offs 6  │ ● WARNING   Upcoming roll-off · 4 people …    │
 │  Bench 5      │ ...                                           │
@@ -104,8 +117,8 @@ Anything sent outside the app (e-mail, webhook) needs an explicit setup and reci
 ## 6. Data model (additions)
 
 - `alert_rules` — id, key, persona, description, params (JSON thresholds), severity, enabled, version
-- `alerts` — id, rule_id, dedupe_key, entity_type, entity_id, severity, status, payload (evidence JSON), first_seen, last_seen, resolved_at
-- `alert_actions` — alert_id, user_id, action (ack / snooze / dismiss / comment), note, at
+- `alert_cases` (built) — alert_key, shared status, owner, note, snooze date, day of the change, archive reason, the alert as last seen (so an archived alert stays readable)
+- `alert_asks` (built) — alert_key, asked by, recipient, Slack message, question, due date, answer, suggestion of the model
 - `alert_subscriptions` — user_id or role, rule_id, channel (in-app / email / webhook), frequency
 - `outbox` — simulated outgoing messages (demo)
 

@@ -14,7 +14,24 @@ const ADDED_TABLES = `
 CREATE TABLE IF NOT EXISTS embeddings (
   kind TEXT NOT NULL, item_id TEXT NOT NULL, model TEXT NOT NULL, text_hash TEXT NOT NULL, vector BLOB NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (kind, item_id)
-);`;
+);
+
+-- Alert follow-up, shared by everybody who can see the alert (an alert with no row is "new").
+-- updated_on is the day in the app's own calendar (the demo has a fixed "today"); the age of a case is counted from it.
+-- status: seen | waiting | snoozed | dismissed | resolved | archived. archive_reason: cleared | aged.
+CREATE TABLE IF NOT EXISTS alert_cases (
+  alert_key TEXT PRIMARY KEY, status TEXT NOT NULL, owner_id TEXT, note TEXT, snoozed_until TEXT,
+  updated_at TEXT NOT NULL, updated_on TEXT NOT NULL, updated_by TEXT NOT NULL, archive_reason TEXT,
+  alert_json TEXT NOT NULL -- the alert as last seen, so an archived alert can still be read when its cause is gone
+);
+
+-- A question asked about an alert on another tool (Slack), and the answer once it comes back.
+CREATE TABLE IF NOT EXISTS alert_asks (
+  id TEXT PRIMARY KEY, alert_key TEXT NOT NULL, asked_by TEXT NOT NULL, asked_at TEXT NOT NULL, asked_on TEXT NOT NULL, recipient_id TEXT NOT NULL,
+  message_id TEXT NOT NULL, question TEXT NOT NULL, due_date TEXT NOT NULL,
+  reply_text TEXT, replied_at TEXT, replied_on TEXT, replied_by TEXT, proposal TEXT
+);
+CREATE INDEX IF NOT EXISTS alert_asks_key ON alert_asks (alert_key);`;
 
 let connection: Database.Database | null = null;
 

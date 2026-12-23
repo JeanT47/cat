@@ -17,7 +17,7 @@ export function contractEndingAlerts(ctx: RuleContext): Alert[] {
     const followUp = ix.snapshot.deals.some((d) => d.clientId === deal.clientId && d.id !== deal.id && (isPipeline(d) || d.start > today) && d.status !== 'lost');
     if (followUp) continue;
     alerts.push({
-      key: `contract-ending:${deal.id}`, ruleId: 'contract-ending', severity: 'warning', date: deal.end,
+      key: `contract-ending:${deal.id}`, ruleId: 'contract-ending', dealId: deal.id, severity: 'warning', date: deal.end,
       audience: ['account_lead', 'leadership'], accountLeadId: deal.accountLeadId,
       title: `${deal.name} ends on ${deal.end} with no follow-up`,
       detail: 'No pipeline or future deal exists for this client.',
@@ -113,7 +113,7 @@ export function lowMarginAlerts(ctx: RuleContext): Alert[] {
     const marginPct = ((revenue - dealCost(ix, deal, period)) / revenue) * 100;
     if (marginPct >= params.marginPct) continue;
     alerts.push({
-      key: `low-margin:${deal.id}`, ruleId: 'low-margin', severity: marginPct < 0 ? 'critical' : 'warning', date: today,
+      key: `low-margin:${deal.id}`, ruleId: 'low-margin', dealId: deal.id, severity: marginPct < 0 ? 'critical' : 'warning', date: today,
       audience: ['leadership'], accountLeadId: deal.accountLeadId,
       title: `${deal.name}: margin is ${Math.round(marginPct)}%`,
       detail: 'Margin to date on this deal.',

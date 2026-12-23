@@ -61,11 +61,6 @@ CREATE TABLE staffing_requests (
   replaces_person_id TEXT   -- somebody already on the deal who should be replaced (optional)
 );
 
-CREATE TABLE alert_states (
-  alert_key TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL, snoozed_until TEXT, note TEXT, updated_at TEXT NOT NULL,
-  PRIMARY KEY (alert_key, user_id)
-);
-
 CREATE TABLE outbox (
   id TEXT PRIMARY KEY, created_at TEXT NOT NULL, created_by TEXT NOT NULL, to_label TEXT NOT NULL, subject TEXT NOT NULL,
   body TEXT NOT NULL, status TEXT NOT NULL, error TEXT

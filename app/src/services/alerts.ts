@@ -1,13 +1,30 @@
-/** Alerts as shown to a user: domain alerts + that user's own acknowledgements + waiting requests. */
+/**
+ * Alerts as shown to a user: the alerts the rules find now, the shared follow-up of each one (its case and the
+ * questions asked about it), and the alerts that were archived because their cause is gone.
+ */
 import { getIndex } from '@/db/repository';
-import { listRequests, loadAlertStates, loadRuleSettings, type AlertState } from '@/db/store';
+import { listAlertAsks, listRequests, loadAlertCases, loadRuleSettings, saveAlertCase, clearAlertCase } from '@/db/store';
 import { computeAlerts, visibleTo, type Viewer } from '@/domain/alerts/engine';
 import { RULES } from '@/domain/alerts/rules';
 import type { Alert } from '@/domain/alerts/types';
+import { needsAttention, stageOf, type AlertAsk, type AlertCase, type AlertStage } from '@/domain/alerts/workflow';
 
 export interface AlertItem extends Alert {
-  state?: AlertState;
+  stage: AlertStage;
+  /** Shared follow-up: owner, note, who changed it last. Absent while the alert is new. */
+  case?: AlertCase;
+  /** The latest question asked about this alert on another tool. */
+  ask?: AlertAsk;
 }
+
+/** Which alerts to list: the ones to deal with, the ones put aside, or the finished ones. */
+export type AlertView = 'open' | 'hidden' | 'closed';
+
+const VIEW_STAGES: Record<AlertView, AlertStage[]> = {
+  open: ['new', 'seen', 'waiting', 'replied', 'no_reply'],
+  hidden: ['snoozed', 'dismissed'],
+  closed: ['resolved', 'archived'],
+};
 
 /** Every open staffing request is an alert for the staffing manager of the location asked, until it is accepted or refused. */
 function requestAlerts(today: string): Alert[] {
@@ -26,7 +43,7 @@ function requestAlerts(today: string): Alert[] {
 type AlertCache = { ix: ReturnType<typeof getIndex>; settings: string; alerts: Alert[] };
 const shared = globalThis as typeof globalThis & { __catsEyeAlerts?: AlertCache };
 
-function allAlerts(): Alert[] {
+function ruleAlerts(): Alert[] {
   const ix = getIndex();
   const settings = loadRuleSettings();
   // The catalogue is part of the key, so a change of default thresholds or audiences is never served from an old cache.
@@ -37,19 +54,56 @@ function allAlerts(): Alert[] {
   return shared.__catsEyeAlerts.alerts;
 }
 
-/** Open alerts of a user; acknowledged ones stay visible (marked), snoozed and dismissed ones are hidden. */
-export function alertsFor(viewer: Viewer, { includeHidden = false } = {}): AlertItem[] {
-  const ix = getIndex();
-  const states = loadAlertStates(viewer.userId);
-  const all = [...allAlerts(), ...requestAlerts(ix.snapshot.today)];
-  return visibleTo(viewer, all)
-    .map((a) => ({ ...a, state: states[a.key] }))
-    .filter((a) => includeHidden || !a.state || a.state.status === 'acknowledged' || (a.state.status === 'snoozed' && (a.state.snoozedUntil ?? '') <= ix.snapshot.today));
+/**
+ * Archives the alerts whose cause is gone (the person is staffed, the margin recovered...), and brings back one
+ * whose cause came back. Nothing is deleted: the alert stays readable in the "closed" list.
+ */
+function syncWithCurrent(current: Alert[], cases: Record<string, AlertCase>, today: string): void {
+  const active = new Map(current.map((a) => [a.key, a]));
+  for (const c of Object.values(cases)) {
+    const alert = active.get(c.key);
+    if (!alert && c.status !== 'archived') {
+      saveAlertCase('system', c.alert, today, { status: 'archived', archiveReason: 'cleared' });
+      cases[c.key] = { ...c, status: 'archived', archiveReason: 'cleared', updatedBy: 'system' };
+    } else if (alert && c.status === 'archived' && c.archiveReason === 'cleared') {
+      clearAlertCase('system', c.key);
+      delete cases[c.key];
+    }
+  }
 }
 
-/** Counts alerts per severity, leaving out the ones the user already acknowledged. */
-export const countByLevel =(alerts: AlertItem[]) => ({
-  critical: alerts.filter((a) => a.severity === 'critical' && a.state?.status !== 'acknowledged').length,
-  warning: alerts.filter((a) => a.severity === 'warning' && a.state?.status !== 'acknowledged').length,
-  info: alerts.filter((a) => a.severity === 'info' && a.state?.status !== 'acknowledged').length,
+/** The alerts of one viewer in one view, most severe first. */
+export function alertsFor(viewer: Viewer, view: AlertView = 'open'): AlertItem[] {
+  const ix = getIndex();
+  const today = ix.snapshot.today;
+  const current = [...ruleAlerts(), ...requestAlerts(today)];
+  const cases = loadAlertCases();
+  syncWithCurrent(current, cases, today);
+
+  const latestAsk = new Map<string, AlertAsk>();
+  for (const ask of listAlertAsks()) latestAsk.set(ask.alertKey, ask);
+
+  // Alerts whose cause is gone are no longer in `current`: they come back from the copy stored in their case.
+  const currentKeys = new Set(current.map((a) => a.key));
+  const gone = Object.values(cases).filter((c) => !currentKeys.has(c.key)).map((c) => c.alert);
+
+  return visibleTo(viewer, [...current, ...gone])
+    .map((a): AlertItem => ({ ...a, case: cases[a.key], ask: latestAsk.get(a.key), stage: stageOf(cases[a.key], latestAsk.get(a.key), today) }))
+    .filter((a) => VIEW_STAGES[view].includes(a.stage));
+}
+
+/** One alert the viewer is allowed to see, in any stage; throws otherwise. Used before any action on an alert. */
+export function alertFor(viewer: Viewer, key: string): AlertItem {
+  for (const view of ['open', 'hidden', 'closed'] as const) {
+    const found = alertsFor(viewer, view).find((a) => a.key === key);
+    if (found) return found;
+  }
+  throw new Error('This alert does not exist or is not yours to see.');
+}
+
+/** Counts alerts per severity that still call for an action (new, answered, or not answered in time). */
+export const countByLevel = (alerts: AlertItem[]) => ({
+  critical: alerts.filter((a) => a.severity === 'critical' && needsAttention(a.stage)).length,
+  warning: alerts.filter((a) => a.severity === 'warning' && needsAttention(a.stage)).length,
+  info: alerts.filter((a) => a.severity === 'info' && needsAttention(a.stage)).length,
 });
