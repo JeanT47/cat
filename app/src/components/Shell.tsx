@@ -72,8 +72,12 @@ export function Shell({ viewer, children }: { viewer: CurrentUser; children: Rea
         <div className="topbar">
           <span className="demo-banner">Synthetic demo data</span>
           <div className="spacer" />
-          <Link href="/alerts" className="bell">
-            Alerts <b>{counts.critical}</b> <span className="muted">/ {counts.warning} / {counts.info}</span>
+          <Link href="/alerts" className="bell" title="Alerts that still need an action: new, answered, or not answered in time">
+            Alerts
+            {counts.critical + counts.warning + counts.info === 0 && <span className="muted"> none to handle</span>}
+            {counts.critical > 0 && <span className="bell-count critical"> {counts.critical} critical</span>}
+            {counts.warning > 0 && <span className="bell-count warning"> {counts.warning} warning</span>}
+            {counts.info > 0 && <span className="bell-count muted"> {counts.info} info</span>}
           </Link>
           <PersonaSwitcher current={viewer.userId} options={options} />
         </div>

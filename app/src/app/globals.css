@@ -42,7 +42,9 @@ h3 { font-size: 13px; margin: 0 0 6px; color: var(--muted); font-weight: 600; te
 .topbar .spacer { flex: 1; }
 .demo-banner { font-size: 11px; color: var(--brand-dark); background: var(--brand-soft); border-radius: 999px; padding: 3px 10px; }
 .bell { position: relative; padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); font-weight: 600; }
-.bell b { color: var(--bad); }
+.bell-count { margin-left: 4px; font-size: 13px; }
+.bell-count.critical { color: var(--bad); }
+.bell-count.warning { color: var(--warn); }
 
 /* ---- building blocks ---- */
 .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
