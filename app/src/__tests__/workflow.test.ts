@@ -1,0 +1,300 @@
+/**
+ * End-to-end checks on a freshly seeded database (a temporary copy, never the demo one):
+ * meeting text -> proposals -> accept -> deal signed -> Slack draft; absences; staffing -> notice; briefing; assistant tools.
+ * The language model is replaced by a stub that answers with fixed JSON.
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { ChatModel } from '@/llm/mistral';
+
+const manager = { userId: 'sm-paris', role: 'staffing_manager' as const, locationId: 'paris' };
+const lead = { userId: 'al01', role: 'account_lead' as const };
+
+const stubReturning = (changes: unknown[]): ChatModel => ({ complete: async () => ({ content: JSON.stringify({ changes }), toolCalls: [] }) });
+
+const dbPath = path.join(os.tmpdir(), `cats-eye-test-${process.pid}.db`);
+
+afterAll(() => fs.rmSync(dbPath, { force: true }));
+
+beforeAll(() => {
+  process.env.STAFFING_DB = dbPath;
+  execFileSync('npx', ['tsx', 'src/seed/run.ts'], { env: { ...process.env, STAFFING_DB: dbPath }, cwd: process.cwd(), stdio: 'ignore' });
+}, 120_000);
+
+describe('meeting -> changes -> Slack', () => {
+  it('signing a pipeline deal drafts the #new-deals message, without any money figure', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { acceptChange, extractChanges } = await import('@/services/ingest');
+    const { listSlack } = await import('@/db/store');
+    const deal = getIndex().snapshot.deals.find((d) => d.status === 'negotiation');
+    expect(deal).toBeDefined();
+
+    const [change] = await extractChanges(manager, 'transcript', 'The client signed.', stubReturning([{ type: 'deal_update', dealId: deal!.id, status: 'signed', evidence: 'The client signed' }]));
+    expect(() => acceptChange(lead, change.id)).toThrow(); // an account lead cannot change deals
+
+    acceptChange(manager, change.id);
+    const after = getIndex().deal.get(deal!.id)!;
+    expect(after.status).toBe('signed');
+    expect(after.probability).toBe(1);
+
+    const message = listSlack().find((m) => m.dealId === deal!.id);
+    expect(message?.channel).toBe('#new-deals');
+    expect(message?.status).toBe('draft');
+    expect(message?.text).toContain(deal!.name);
+    expect(message?.text).not.toMatch(/\$|value|rate/i);
+  });
+
+  it('drops proposals that mention things that do not exist', async () => {
+    const { extractChanges } = await import('@/services/ingest');
+    const made = await extractChanges(manager, 'email', 'x', stubReturning([{ type: 'deal_update', dealId: 'nope', status: 'lost', evidence: 'x' }]));
+    expect(made).toHaveLength(0);
+  });
+
+  it('an accepted absence is recorded for the person', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { acceptChange, extractChanges } = await import('@/services/ingest');
+    const person = getIndex().snapshot.people[0];
+    const before = (getIndex().absencesByPerson.get(person.id) ?? []).length;
+    const [change] = await extractChanges(manager, 'email', 'x', stubReturning([{ type: 'absence', personId: person.id, start: '2027-03-01', end: '2027-03-05', absenceType: 'leave', evidence: 'x' }]));
+    acceptChange(manager, change.id);
+    expect((getIndex().absencesByPerson.get(person.id) ?? []).length).toBe(before + 1);
+  });
+});
+
+describe('staffing a role', () => {
+  it('applying a plan line drafts a direct message to the person', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { createPlan, applyPlanLine } = await import('@/services/plans');
+    const { listSlack } = await import('@/db/store');
+    const ix = getIndex();
+    const deal = ix.snapshot.deals.find((d) => d.status === 'active' && (ix.rolesByDeal.get(d.id) ?? []).some((r) => (ix.assignmentsByRole.get(r.id) ?? []).length === 0));
+    expect(deal).toBeDefined();
+    const plan = createPlan(manager, deal!.id);
+    const line = plan.plan.find((l) => l.personId);
+    expect(line).toBeDefined();
+    applyPlanLine(manager, plan.id, line!.roleId, line!.personId!);
+    const person = getIndex().person.get(line!.personId!)!;
+    expect(listSlack().some((m) => m.channel === `@${person.name}`)).toBe(true);
+  });
+});
+
+describe('home briefing and assistant tools', () => {
+  it('every role gets a briefing with a page to open for each item', async () => {
+    const { buildBriefing } = await import('@/services/briefing');
+    for (const viewer of [manager, lead, { userId: 'lead1', role: 'leadership' as const }]) {
+      const briefing = buildBriefing(viewer);
+      expect(briefing.items.length).toBeGreaterThan(0);
+      expect(briefing.items.every((i) => i.href.startsWith('/'))).toBe(true);
+    }
+  });
+
+  it('search returns links, and an account lead cannot read a person they may not see', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { runTool } = await import('@/llm/tools');
+    const deal = getIndex().snapshot.deals[0];
+    const found = runTool('search', { query: deal.name.slice(0, 6) }, { userId: 'lead1', role: 'leadership' }) as { link: string }[];
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((f) => f.link.startsWith('/'))).toBe(true);
+
+    const hidden = getIndex().snapshot.people.find((p) => !(runTool('get_person', { personId: p.id }, lead) as { id?: string }).id);
+    expect(hidden).toBeDefined();
+  });
+
+  it('only managers can prepare a plan; the plan changes nothing by itself', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { runTool } = await import('@/llm/tools');
+    const ix = getIndex();
+    const deal = ix.snapshot.deals.find((d) => d.status === 'active')!;
+    const before = ix.snapshot.assignments.length;
+    expect((runTool('prepare_staffing_plan', { dealId: deal.id }, lead) as { error: string }).error).toMatch(/not allowed/);
+    const result = runTool('prepare_staffing_plan', { dealId: deal.id }, { userId: 'lead1', role: 'leadership' }) as { link: string };
+    expect(result.link).toMatch(/^\/plans\//);
+    expect(getIndex().snapshot.assignments.length).toBe(before);
+  });
+});
+
+describe('planning', () => {
+  it('a staffing manager sees only the people of his location, soonest start or end first, with no cost', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { buildPlanning } = await import('@/services/planning-view');
+    const view = buildPlanning(getIndex(), 'paris', 'paris');
+    expect(view.rows.length).toBe(getIndex().snapshot.people.filter((p) => p.locationId === 'paris').length);
+    expect(view.rows.every((r) => r.locationId === 'paris')).toBe(true);
+    expect(JSON.stringify(view)).not.toMatch(/dailyCost|valueUsd|dailyRate/);
+
+    const days = view.rows.map((r) => r.nextEvent?.inDays ?? Infinity);
+    expect(days).toEqual([...days].sort((a, b) => a - b));
+    expect(view.counts.startingSoon).toBe(view.rows.filter((r) => r.items.some((i) => i.status === 'starting-soon')).length);
+  });
+
+  it('missions of one person never overlap on the same lane', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { buildPlanning } = await import('@/services/planning-view');
+    for (const row of buildPlanning(getIndex(), 'all', 'paris').rows) {
+      for (const a of row.items) {
+        for (const b of row.items) {
+          if (a.id < b.id && a.lane === b.lane) expect(a.end < b.start || b.end < a.start, `${row.name}: ${a.id} / ${b.id}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('shows the time zone of each person and the gap to the reference location', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { buildPlanning } = await import('@/services/planning-view');
+    const view = buildPlanning(getIndex(), 'all', 'paris');
+    const singapore = view.zones.find((z) => z.locationId === 'singapore')!;
+    expect(singapore.zone).toBe('UTC+8');
+    expect(singapore.fromReference).toBe(7);
+    expect(view.zones.find((z) => z.locationId === 'paris')!.fromReference).toBe(0);
+  });
+});
+
+describe('alerts per role', () => {
+  const leadership = { userId: 'lead1', role: 'leadership' as const };
+
+  it('Leadership only gets aggregated, business alerts', async () => {
+    const { alertsFor } = await import('@/services/alerts');
+    const ruleIds = new Set(alertsFor(leadership).map((a) => a.ruleId));
+    for (const personLevel of ['rolloff', 'long-bench', 'over-allocation', 'unfilled-role', 'weak-match', 'contract-ending', 'leave-collision', 'tz-overlap', 'request-waiting']) {
+      expect(ruleIds.has(personLevel), personLevel).toBe(false);
+    }
+    expect(ruleIds.has('staffing-vs-target')).toBe(true);
+    expect(ruleIds.has('open-roles-impact')).toBe(true);
+    expect(ruleIds.has('bench-cost')).toBe(true);
+  });
+
+  it('a Leadership alert never names a person or links to a person page', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { alertsFor } = await import('@/services/alerts');
+    const names = getIndex().snapshot.people.map((p) => p.name);
+    for (const alert of alertsFor(leadership)) {
+      const text = [alert.title, alert.detail, ...alert.evidence.map((e) => `${e.label} ${e.value}`)].join(' ');
+      expect(names.find((n) => text.includes(n)), `${alert.key}: ${text}`).toBeUndefined();
+      expect(alert.link ?? '', alert.key).not.toMatch(/^\/(people|planning)/);
+    }
+  });
+
+  it('staffing managers and account leads keep their detailed alerts', async () => {
+    const { alertsFor } = await import('@/services/alerts');
+    const manager = alertsFor({ userId: 'sm-paris', role: 'staffing_manager', locationId: 'paris' }).map((a) => a.ruleId);
+    expect(manager).toContain('rolloff');
+    expect(manager).toContain('weak-match');
+    const accountLead = alertsFor(lead).map((a) => a.ruleId);
+    expect(accountLead.every((r) => ['unfilled-role', 'weak-match', 'contract-ending'].includes(r))).toBe(true);
+  });
+});
+
+/** A fake embedding model: words hashed into 64 slots, so texts that share words are close. No network. */
+function fakeEmbedder(model = 'fake-embed') {
+  const calls: string[][] = [];
+  return {
+    model,
+    calls,
+    async embed(texts: string[]) {
+      calls.push(texts);
+      const vectors = texts.map((text) => {
+        const v = new Array<number>(64).fill(0);
+        for (const word of text.toLowerCase().match(/[a-z]+/g) ?? []) v[[...word].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 64, 7)] += 1;
+        return v;
+      });
+      return { vectors, tokens: texts.join(' ').split(/\s+/).length };
+    },
+  };
+}
+
+describe('search by meaning', () => {
+  const leadership = { userId: 'lead1', role: 'leadership' as const };
+
+  it('indexes everything once, then only what changed', async () => {
+    const { embeddingStatus, syncEmbeddings } = await import('@/services/embeddings');
+    process.env.MISTRAL_MODEL_EMBED = 'fake-embed'; // the status compares with the configured embedding model
+    expect(embeddingStatus().pending).toBeGreaterThan(0);
+
+    const first = fakeEmbedder();
+    const result = await syncEmbeddings('test', first);
+    expect(result.embedded).toBeGreaterThan(400);
+    expect(result.unchanged).toBe(0);
+    expect(embeddingStatus().pending).toBe(0);
+
+    const second = fakeEmbedder();
+    const again = await syncEmbeddings('test', second);
+    expect(again.embedded).toBe(0);
+    expect(second.calls).toHaveLength(0); // nothing was sent to the model
+
+    const other = await syncEmbeddings('test', fakeEmbedder('another-model'));
+    expect(other.embedded).toBe(result.embedded); // a new model means new vectors
+    delete process.env.MISTRAL_MODEL_EMBED;
+  });
+
+  it('writes an audit entry with the tokens used', async () => {
+    const { db } = await import('@/db/client');
+    const row = db().prepare("SELECT detail FROM audit_log WHERE action = 'embeddings.sync' ORDER BY id LIMIT 1").get() as { detail: string };
+    expect(JSON.parse(row.detail).tokens).toBeGreaterThan(0);
+  });
+
+  it('sends no name, email or cost to the model', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { embeddingItems } = await import('@/services/embeddings');
+    const ix = getIndex();
+    const text = embeddingItems(ix).map((i) => i.text).join('\n');
+    const person = ix.snapshot.people[0];
+    expect(text).not.toContain(person.name);
+    expect(text).not.toContain(person.email);
+    expect(text).not.toContain(String(person.dailyCost));
+  });
+
+  it('gives a closeness for each person to an open role', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { closenessFor } = await import('@/services/embeddings');
+    const ix = getIndex();
+    const role = ix.snapshot.roles.find((r) => !['completed', 'lost'].includes(ix.deal.get(r.dealId)?.status ?? ''))!;
+    const closeness = closenessFor(role);
+    expect(closeness?.size).toBe(ix.snapshot.people.length);
+  });
+
+  it('finds people by meaning and shows an account lead only people they may see', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { searchByMeaning } = await import('@/services/embeddings');
+    const { visiblePeople } = await import('@/services/rights');
+    const ix = getIndex();
+    const all = await searchByMeaning(leadership, 'security engineer banking', 'people', 400, fakeEmbedder(), ix);
+    expect(all.length).toBeGreaterThan(100);
+    const mine = await searchByMeaning(lead, 'security engineer banking', 'people', 400, fakeEmbedder(), ix);
+    const allowed = new Set(visiblePeople(ix, lead).map((p) => p.id));
+    expect(mine.length).toBeLessThan(all.length);
+    expect(mine.every((h) => allowed.has(h.id))).toBe(true);
+  });
+
+  it('lists similar missions without the deal itself, and only missions the viewer may see', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { similarDeals } = await import('@/services/embeddings');
+    const { visibleDeals } = await import('@/services/rights');
+    const ix = getIndex();
+    const deal = visibleDeals(ix, lead).find((d) => d.status !== 'lost')!;
+    const similar = similarDeals(lead, deal.id, 5, ix);
+    expect(similar.length).toBeGreaterThan(0);
+    expect(similar.some((s) => s.dealId === deal.id)).toBe(false);
+    const allowed = new Set(visibleDeals(ix, lead).map((d) => d.id));
+    expect(similar.every((s) => allowed.has(s.dealId))).toBe(true);
+  });
+
+  it('the assistant tool refuses politely without a key', async () => {
+    const { runTool } = await import('@/llm/tools');
+    const previous = process.env.MISTRAL_API_KEY;
+    delete process.env.MISTRAL_API_KEY;
+    try {
+      expect(await runTool('search_by_meaning', { query: 'python expert', type: 'people' }, leadership)).toEqual({ error: 'Search by meaning is not configured.' });
+    } finally {
+      if (previous !== undefined) process.env.MISTRAL_API_KEY = previous;
+    }
+  });
+
+  it('a tool failure comes back as an error answer, not as a crash', async () => {
+    const { runTool } = await import('@/llm/tools');
+    expect(await runTool('search_by_meaning', { query: 'x', type: 'people' }, leadership)).toHaveProperty('error');
+  });
+});

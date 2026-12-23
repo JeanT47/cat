@@ -1,0 +1,17 @@
+# Dependencies and build output
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local data and secrets: never committed
+app/data/*.db
+app/data/*.db-*
+app/data/.nfs*
+.env
+.env.*
+!.env.example
+
+# Editor and system files
+.DS_Store
+*.log

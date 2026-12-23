@@ -1,0 +1,20 @@
+/**
+ * Updates the search-by-meaning index from the command line: `npm run embeddings`.
+ * Reads MISTRAL_API_KEY (and the model settings) from app/.env.local, sends only new or changed texts, prints what it did.
+ */
+import fs from 'node:fs';
+
+if (fs.existsSync('.env.local')) process.loadEnvFile('.env.local');
+
+async function main() {
+  const { embeddingStatus, syncEmbeddings } = await import('../services/embeddings');
+  const before = embeddingStatus();
+  console.log(`Embedding model: ${before.model}. To update: ${before.pending} of ${before.kinds.reduce((s, k) => s + k.total, 0)} items.`);
+  const result = await syncEmbeddings('command-line');
+  console.log(`Updated ${result.embedded}, unchanged ${result.unchanged}, removed ${result.removed}. Tokens used: ${result.tokens}.`);
+}
+
+main().catch((error: Error) => {
+  console.error(error.message);
+  process.exit(1);
+});

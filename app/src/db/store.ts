@@ -1,0 +1,393 @@
+/**
+ * Everything the application writes while it is used: requests, alert states, outbox, skills, plans, audit trail.
+ * The reference dataset (people, deals...) is only changed through `applyAssignment`, always with an audit entry.
+ */
+import crypto from 'node:crypto';
+import { db } from './client';
+import { invalidateSnapshot } from './repository';
+import type { RuleSetting } from '@/domain/alerts/engine';
+import { RULES } from '@/domain/alerts/rules';
+import type { EmbeddingKind } from '@/domain/semantic';
+import type { Role } from '@/domain/types';
+
+type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const newId = (prefix: string) => `${prefix}-${crypto.randomBytes(4).toString('hex')}`;
+const now = () => new Date().toISOString();
+
+/** Appends one entry to the audit trail (time, actor, action, entity, JSON detail). */
+export function audit(actor: string, action: string, entity: string, detail: unknown): void {
+  db().prepare('INSERT INTO audit_log (at, actor, action, entity, detail) VALUES (?,?,?,?,?)').run(now(), actor, action, entity, JSON.stringify(detail));
+}
+
+// ---------- alert rules and states ----------
+
+/** Reads the saved on/off switch and thresholds of each alert rule, keyed by rule id. Rules never saved are absent. */
+export function loadRuleSettings(): Record<string, RuleSetting> {
+  const settings: Record<string, RuleSetting> = {};
+  for (const row of db().prepare('SELECT * FROM alert_rules').all() as Row[]) {
+    settings[row.id] = { enabled: row.enabled === 1, params: JSON.parse(row.params) };
+  }
+  return settings;
+}
+
+/** Saves a rule's enabled flag and thresholds (missing or non-numeric params fall back to the rule's defaults) and writes an audit entry. Throws on an unknown rule id. */
+export function saveRuleSetting(actor: string, id: string, enabled: boolean, params: Record<string, number>): void {
+  const rule = RULES.find((r) => r.id === id);
+  if (!rule) throw new Error(`Unknown rule ${id}`);
+  const clean: Record<string, number> = {};
+  for (const key of Object.keys(rule.params)) clean[key] = Number.isFinite(params[key]) ? params[key] : rule.params[key];
+  db().prepare('INSERT INTO alert_rules (id, enabled, params) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET enabled = excluded.enabled, params = excluded.params')
+    .run(id, enabled ? 1 : 0, JSON.stringify(clean));
+  audit(actor, 'alert-rule.update', id, { enabled, params: clean });
+}
+
+export interface AlertState {
+  status: 'acknowledged' | 'snoozed' | 'dismissed';
+  snoozedUntil?: string;
+  note?: string;
+}
+
+/** Reads one user's acknowledged, snoozed or dismissed alerts, keyed by alert key. Alert states are per user. */
+export function loadAlertStates(userId: string): Record<string, AlertState> {
+  const states: Record<string, AlertState> = {};
+  for (const r of db().prepare('SELECT * FROM alert_states WHERE user_id = ?').all(userId) as Row[]) {
+    states[r.alert_key] = { status: r.status, snoozedUntil: r.snoozed_until ?? undefined, note: r.note ?? undefined };
+  }
+  return states;
+}
+
+/** Sets a user's state on an alert, or reopens it when `state` is null. Always writes an audit entry. */
+export function setAlertState(userId: string, key: string, state: AlertState | null): void {
+  if (!state) {
+    db().prepare('DELETE FROM alert_states WHERE alert_key = ? AND user_id = ?').run(key, userId);
+  } else {
+    db().prepare('INSERT INTO alert_states VALUES (?,?,?,?,?,?) ON CONFLICT(alert_key, user_id) DO UPDATE SET status = excluded.status, snoozed_until = excluded.snoozed_until, note = excluded.note, updated_at = excluded.updated_at')
+      .run(key, userId, state.status, state.snoozedUntil ?? null, state.note ?? null, now());
+  }
+  audit(userId, `alert.${state?.status ?? 'reopen'}`, key, state ?? {});
+}
+
+// ---------- staffing requests ----------
+
+export interface StaffingRequest {
+  id: string;
+  createdAt: string;
+  requestedBy: string;
+  dealId?: string;
+  description: string;
+  skillId?: string;
+  seniority?: string;
+  allocationPct: number;
+  start: string;
+  end: string;
+  locationId: string;
+  status: 'open' | 'accepted' | 'refused';
+  decidedBy?: string;
+  decisionNote?: string;
+  /** A specific person asked for. */
+  personId?: string;
+  /** Somebody already on the deal who should be replaced. */
+  replacesPersonId?: string;
+}
+
+const toRequest = (r: Row): StaffingRequest => ({
+  id: r.id, createdAt: r.created_at, requestedBy: r.requested_by, dealId: r.deal_id ?? undefined, description: r.description,
+  skillId: r.skill_id ?? undefined, seniority: r.seniority ?? undefined, allocationPct: r.allocation_pct, start: r.start, end: r.end,
+  locationId: r.location_id, status: r.status, decidedBy: r.decided_by ?? undefined, decisionNote: r.decision_note ?? undefined,
+  personId: r.person_id ?? undefined, replacesPersonId: r.replaces_person_id ?? undefined,
+});
+
+/** All staffing requests, newest first. */
+export function listRequests(): StaffingRequest[] {
+  return (db().prepare('SELECT * FROM staffing_requests ORDER BY created_at DESC').all() as Row[]).map(toRequest);
+}
+
+/** Creates a staffing request with status "open" and writes an audit entry. */
+export function createRequest(requestedBy: string, input: Omit<StaffingRequest, 'id' | 'createdAt' | 'requestedBy' | 'status'>): StaffingRequest {
+  const id = newId('req');
+  db().prepare('INSERT INTO staffing_requests (id, created_at, requested_by, deal_id, description, skill_id, seniority, allocation_pct, start, end, location_id, person_id, replaces_person_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(id, now(), requestedBy, input.dealId ?? null, input.description, input.skillId ?? null, input.seniority ?? null, input.allocationPct, input.start, input.end, input.locationId, input.personId ?? null, input.replacesPersonId ?? null);
+  audit(requestedBy, 'request.create', id, input);
+  return toRequest(db().prepare('SELECT * FROM staffing_requests WHERE id = ?').get(id) as Row);
+}
+
+/** Records the accept or refuse decision on a request, with the decider and a note, and writes an audit entry. Rights are checked by the caller. */
+export function decideRequest(actor: string, id: string, status: 'accepted' | 'refused', note: string): void {
+  db().prepare('UPDATE staffing_requests SET status = ?, decided_by = ?, decision_note = ? WHERE id = ?').run(status, actor, note, id);
+  audit(actor, `request.${status}`, id, { note });
+}
+
+// ---------- outbox (emails) ----------
+
+export interface OutboxMessage {
+  id: string;
+  createdAt: string;
+  createdBy: string;
+  to: string;
+  subject: string;
+  body: string;
+  status: 'draft' | 'simulated' | 'sent' | 'failed';
+  error?: string;
+}
+
+const toMessage = (r: Row): OutboxMessage => ({
+  id: r.id, createdAt: r.created_at, createdBy: r.created_by, to: r.to_label, subject: r.subject, body: r.body, status: r.status, error: r.error ?? undefined,
+});
+
+/** All outbox messages, newest first. */
+export function listOutbox(): OutboxMessage[] {
+  return (db().prepare('SELECT * FROM outbox ORDER BY created_at DESC').all() as Row[]).map(toMessage);
+}
+
+/** One outbox message by id, or undefined. */
+export function getMessage(id: string): OutboxMessage | undefined {
+  const row = db().prepare('SELECT * FROM outbox WHERE id = ?').get(id) as Row | undefined;
+  return row && toMessage(row);
+}
+
+/** Stores an email as a draft in the outbox (nothing is sent) and writes an audit entry. */
+export function saveDraft(actor: string, to: string, subject: string, body: string): OutboxMessage {
+  const id = newId('msg');
+  db().prepare('INSERT INTO outbox VALUES (?,?,?,?,?,?,?,NULL)').run(id, now(), actor, to, subject, body, 'draft');
+  audit(actor, 'email.draft', id, { to, subject });
+  return getMessage(id) as OutboxMessage;
+}
+
+/** Updates an outbox message's status and error text (no audit entry; the caller records the send). */
+export function setMessageStatus(id: string, status: OutboxMessage['status'], error?: string): void {
+  db().prepare('UPDATE outbox SET status = ?, error = ? WHERE id = ?').run(status, error ?? null, id);
+}
+
+// ---------- LLM skills ----------
+
+export interface StoredSkill {
+  id: string;
+  name: string;
+  description: string;
+  instructions: string;
+  allowedTools: string[];
+  allowedRoles: Role[];
+  owner: string;
+  version: number;
+  status: 'draft' | 'published';
+}
+
+const toSkill = (r: Row): StoredSkill => ({
+  id: r.id, name: r.name, description: r.description, instructions: r.instructions, allowedTools: JSON.parse(r.allowed_tools),
+  allowedRoles: JSON.parse(r.allowed_roles), owner: r.owner, version: r.version, status: r.status,
+});
+
+/** All LLM skills, system skills first, then by name. */
+export const listSkills =(): StoredSkill[] => (db().prepare('SELECT * FROM llm_skills ORDER BY owner = \'system\' DESC, name').all() as Row[]).map(toSkill);
+
+/** One LLM skill by id, or undefined. */
+export function getSkill(id: string): StoredSkill | undefined {
+  const row = db().prepare('SELECT * FROM llm_skills WHERE id = ?').get(id) as Row | undefined;
+  return row && toSkill(row);
+}
+
+/** Creates a skill, or updates an existing one by id (version +1, original owner kept), and writes an audit entry. */
+export function saveSkill(actor: string, skill: Omit<StoredSkill, 'id' | 'version' | 'owner'> & { id?: string }): StoredSkill {
+  const existing = skill.id ? getSkill(skill.id) : undefined;
+  const id = existing?.id ?? newId('skill');
+  const version = existing ? existing.version + 1 : 1;
+  db().prepare('INSERT INTO llm_skills (id, name, description, instructions, allowed_tools, allowed_roles, owner, version, status) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, instructions = excluded.instructions, allowed_tools = excluded.allowed_tools, allowed_roles = excluded.allowed_roles, version = excluded.version, status = excluded.status')
+    .run(id, skill.name, skill.description, skill.instructions, JSON.stringify(skill.allowedTools), JSON.stringify(skill.allowedRoles), existing?.owner ?? actor, version, skill.status);
+  audit(actor, existing ? 'skill.update' : 'skill.create', id, { name: skill.name, version });
+  return getSkill(id) as StoredSkill;
+}
+
+// ---------- staffing plans and proposed changes ----------
+
+export interface StaffingPlan {
+  id: string;
+  createdAt: string;
+  createdBy: string;
+  dealId: string;
+  plan: { roleId: string; personId?: string; matchScore?: number; note?: string }[];
+  status: 'draft' | 'applied' | 'discarded';
+}
+
+/** Stores a staffing plan for a deal with status "draft" and writes an audit entry. Does not change any assignment. */
+export function savePlan(actor: string, dealId: string, plan: StaffingPlan['plan']): StaffingPlan {
+  const id = newId('plan');
+  db().prepare('INSERT INTO staffing_plans VALUES (?,?,?,?,?,?)').run(id, now(), actor, dealId, JSON.stringify(plan), 'draft');
+  audit(actor, 'plan.create', id, { dealId });
+  return getPlan(id) as StaffingPlan;
+}
+
+/** One staffing plan by id, or undefined. */
+export function getPlan(id: string): StaffingPlan | undefined {
+  const r = db().prepare('SELECT * FROM staffing_plans WHERE id = ?').get(id) as Row | undefined;
+  return r && { id: r.id, createdAt: r.created_at, createdBy: r.created_by, dealId: r.deal_id, plan: JSON.parse(r.plan), status: r.status };
+}
+
+/** Sets a plan's status (draft, applied or discarded). Writes no audit entry itself. */
+export function setPlanStatus(id: string, status: StaffingPlan['status']): void {
+  db().prepare('UPDATE staffing_plans SET status = ? WHERE id = ?').run(status, id);
+}
+
+/**
+ * Writes one assignment into the reference data: the single place where staffing is changed.
+ * The caller has already checked rights and obtained a confirmation (propose -> confirm -> apply).
+ */
+export function applyAssignment(actor: string, input: { personId: string; dealRoleId: string; start: string; end: string; allocationPct: number }): string {
+  const id = newId('a');
+  db().prepare('INSERT INTO assignments VALUES (?,?,?,?,?,?)').run(id, input.personId, input.dealRoleId, input.start, input.end, input.allocationPct);
+  audit(actor, 'assignment.apply', id, input);
+  invalidateSnapshot();
+  return id;
+}
+
+/** Moves the end date of a deal (a client confirmed an extension). Same rule as `applyAssignment`: confirmed by a human first. */
+export function extendDeal(actor: string, dealId: string, newEnd: string): void {
+  db().prepare('UPDATE deals SET end = ? WHERE id = ?').run(newEnd, dealId);
+  audit(actor, 'deal.extend', dealId, { newEnd });
+  invalidateSnapshot();
+}
+
+/** Fields of a deal that a meeting or an email can change. */
+export interface DealChanges {
+  status?: string;
+  probability?: number;
+  start?: string;
+  end?: string;
+}
+
+/** Changes status, signing probability or dates of a deal (a human accepted the proposal first). Writes an audit entry and refreshes the cache. */
+export function updateDeal(actor: string, dealId: string, changes: DealChanges): void {
+  const columns = { status: 'status', probability: 'probability', start: 'start', end: 'end' } as const;
+  for (const key of Object.keys(changes) as (keyof DealChanges)[]) {
+    if (changes[key] === undefined) continue;
+    db().prepare(`UPDATE deals SET ${columns[key]} = ? WHERE id = ?`).run(changes[key], dealId);
+  }
+  audit(actor, 'deal.update', dealId, changes);
+  invalidateSnapshot();
+}
+
+/** Records an absence (leave, training...) of a person, after a human accepted it. Writes an audit entry and refreshes the cache. */
+export function addAbsence(actor: string, input: { personId: string; start: string; end: string; type: string }): void {
+  const id = newId('abs');
+  db().prepare('INSERT INTO absences VALUES (?,?,?,?,?)').run(id, input.personId, input.start, input.end, input.type);
+  audit(actor, 'absence.add', id, input);
+  invalidateSnapshot();
+}
+
+export interface ProposedChange {
+  id: string;
+  createdAt: string;
+  sourceKind: string;
+  sourceText: string;
+  extracted: Record<string, unknown>;
+  status: 'pending' | 'accepted' | 'rejected';
+}
+
+/** Stores a change extracted from an email or transcript as "pending". Nothing is applied until a human accepts it. */
+export function saveProposedChange(sourceKind: string, sourceText: string, extracted: Record<string, unknown>): ProposedChange {
+  const id = newId('chg');
+  db().prepare('INSERT INTO proposed_changes (id, created_at, source_kind, source_text, extracted) VALUES (?,?,?,?,?)').run(id, now(), sourceKind, sourceText, JSON.stringify(extracted));
+  return listProposedChanges().find((c) => c.id === id) as ProposedChange;
+}
+
+/** All proposed changes, newest first, whatever their status. */
+export function listProposedChanges(): ProposedChange[] {
+  return (db().prepare('SELECT * FROM proposed_changes ORDER BY created_at DESC').all() as Row[]).map((r) => ({
+    id: r.id, createdAt: r.created_at, sourceKind: r.source_kind, sourceText: r.source_text, extracted: JSON.parse(r.extracted), status: r.status,
+  }));
+}
+
+/** Marks a proposed change accepted or rejected, records who decided, and writes an audit entry. Does not apply the change itself. */
+export function setProposedChangeStatus(actor: string, id: string, status: 'accepted' | 'rejected'): void {
+  db().prepare('UPDATE proposed_changes SET status = ?, decided_by = ? WHERE id = ?').run(status, actor, id);
+  audit(actor, `change.${status}`, id, {});
+}
+
+/** The most recent audit entries (default 50), newest first. */
+export function listAudit(limit = 50): { at: string; actor: string; action: string; entity: string; detail: string }[] {
+  return db().prepare('SELECT at, actor, action, entity, detail FROM audit_log ORDER BY id DESC LIMIT ?').all(limit) as never;
+}
+
+// ---------- Slack-style messages ----------
+
+export interface SlackMessage {
+  id: string;
+  createdAt: string;
+  createdBy: string;
+  /** "#new-deals" for a channel, "@Name" for a direct message. */
+  channel: string;
+  text: string;
+  dealId?: string;
+  /** Page of the app the message points to. */
+  link?: string;
+  status: 'draft' | 'simulated' | 'posted' | 'failed';
+  error?: string;
+}
+
+const toSlack = (r: Row): SlackMessage => ({
+  id: r.id, createdAt: r.created_at, createdBy: r.created_by, channel: r.channel, text: r.text,
+  dealId: r.deal_id ?? undefined, link: r.link ?? undefined, status: r.status, error: r.error ?? undefined,
+});
+
+/** All Slack-style messages, newest first. */
+export function listSlack(): SlackMessage[] {
+  return (db().prepare('SELECT * FROM slack_messages ORDER BY created_at DESC, rowid DESC').all() as Row[]).map(toSlack);
+}
+
+/** One Slack-style message, or undefined. */
+export function getSlack(id: string): SlackMessage | undefined {
+  const row = db().prepare('SELECT * FROM slack_messages WHERE id = ?').get(id) as Row | undefined;
+  return row && toSlack(row);
+}
+
+/** Saves a message as a draft: nothing is posted anywhere until a person confirms it. */
+export function saveSlackDraft(actor: string, input: { channel: string; text: string; dealId?: string; link?: string }): SlackMessage {
+  const id = newId('slk');
+  db().prepare('INSERT INTO slack_messages (id, created_at, created_by, channel, text, deal_id, link) VALUES (?,?,?,?,?,?,?)')
+    .run(id, now(), actor, input.channel, input.text, input.dealId ?? null, input.link ?? null);
+  audit(actor, 'slack.draft', id, { channel: input.channel });
+  return getSlack(id) as SlackMessage;
+}
+
+/** Sets the status of a message (simulated, posted or failed) and writes an audit entry. */
+export function setSlackStatus(actor: string, id: string, status: SlackMessage['status'], error?: string): void {
+  db().prepare('UPDATE slack_messages SET status = ?, error = ? WHERE id = ?').run(status, error ?? null, id);
+  audit(actor, `slack.${status}`, id, error ? { error } : {});
+}
+
+// ---------- search by meaning: stored vectors ----------
+
+export interface StoredVector {
+  kind: EmbeddingKind;
+  itemId: string;
+  model: string;
+  textHash: string;
+  vector: number[];
+}
+
+const toBlob = (vector: number[]): Buffer => Buffer.from(new Float32Array(vector).buffer);
+const fromBlob = (blob: Buffer): number[] => Array.from(new Float32Array(blob.buffer, blob.byteOffset, blob.byteLength / 4));
+
+/** All stored vectors of one kind (profiles, roles or missions). */
+export function loadVectors(kind: EmbeddingKind): StoredVector[] {
+  return (db().prepare('SELECT * FROM embeddings WHERE kind = ?').all(kind) as Row[])
+    .map((r) => ({ kind, itemId: r.item_id, model: r.model, textHash: r.text_hash, vector: fromBlob(r.vector) }));
+}
+
+/** Saves or replaces vectors in one transaction. The caller writes the audit entry for the whole batch. */
+export function saveVectors(rows: StoredVector[]): void {
+  const insert = db().prepare('INSERT OR REPLACE INTO embeddings (kind, item_id, model, text_hash, vector, updated_at) VALUES (?,?,?,?,?,?)');
+  db().transaction(() => { for (const r of rows) insert.run(r.kind, r.itemId, r.model, r.textHash, toBlob(r.vector), now()); })();
+}
+
+/** Removes vectors of items that do not exist any more. */
+export function deleteVectors(kind: EmbeddingKind, itemIds: string[]): void {
+  const remove = db().prepare('DELETE FROM embeddings WHERE kind = ? AND item_id = ?');
+  db().transaction(() => { for (const id of itemIds) remove.run(kind, id); })();
+}
+
+/** Changes whenever vectors are saved or removed, by this process or another one. Used to know when a cache is out of date. */
+export function embeddingStamp(): string {
+  const row = db().prepare('SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), \'\') AS last FROM embeddings').get() as Row;
+  return `${row.n}:${row.last}`;
+}

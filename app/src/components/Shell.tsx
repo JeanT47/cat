@@ -1,0 +1,84 @@
+/** Page frame: sidebar menu of the current role, top bar with persona switcher and alert bell. */
+import Link from 'next/link';
+import { PersonaSwitcher } from './PersonaSwitcher';
+import { getIndex } from '@/db/repository';
+import { alertsFor, countByLevel } from '@/services/alerts';
+import { HOME, ROLE_LABEL, type CurrentUser } from '@/lib/session';
+import type { Role } from '@/domain/types';
+import { NavLink } from './NavLink';
+
+interface NavItem {
+  href: string;
+  label: string;
+  section?: string;
+}
+
+const HOME_ITEM: NavItem = { href: '/home', label: "Cat's-Eye (home)", section: 'Home' };
+const WORK: NavItem[] = [
+  { href: '/alerts', label: 'Alerts', section: 'Work' },
+  { href: '/deals', label: 'Deals & pipeline' },
+  { href: '/people', label: 'People' },
+  { href: '/requests', label: 'Staffing requests' },
+  { href: '/ingest', label: 'Inbox (emails, meetings)' },
+  { href: '/outbox', label: 'Outbox' },
+  { href: '/slack', label: 'Slack' },
+  { href: '/skills', label: 'Assistant skills' },
+];
+
+const MENU: Record<Role, NavItem[]> = {
+  leadership: [
+    HOME_ITEM,
+    { href: '/leadership/staffing', label: 'Staffing', section: 'Dashboards' },
+    { href: '/leadership/revenue', label: 'Revenue' },
+    { href: '/leadership/forecast', label: 'Forecast (12 months)' },
+    { href: '/leadership/clients', label: 'Clients' },
+    { href: '/planning', label: 'Planning' },
+    ...WORK,
+    { href: '/connectors', label: 'Connectors' },
+    { href: '/leadership/costs', label: 'Run cost' },
+  ],
+  staffing_manager: [HOME_ITEM, { href: '/manager', label: 'Opportunities & forecast', section: 'Dashboards' }, { href: '/planning', label: 'Planning' }, ...WORK],
+  account_lead: [
+    HOME_ITEM,
+    { href: '/clients', label: 'My clients', section: 'Dashboards' },
+    ...WORK.map((item) => (item.href === '/deals' ? { ...item, label: 'My deals' } : item)),
+  ],
+};
+
+export function Shell({ viewer, children }: { viewer: CurrentUser; children: React.ReactNode }) {
+  const ix = getIndex();
+  const counts = countByLevel(alertsFor(viewer));
+  const options = ix.snapshot.users.map((u) => ({
+    id: u.id,
+    label: `${u.name}, ${ROLE_LABEL[u.role]}${u.locationId ? ` (${ix.location.get(u.locationId)?.name})` : ''}`,
+  }));
+  const menu = MENU[viewer.role];
+
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <Link href={HOME[viewer.role]} className="logo"><span className="logo-eye" /> Cat&apos;s-Eye</Link>
+        <nav className="nav">
+          {menu.map((item) => (
+            <div key={item.href}>
+              {item.section && <div className="section">{item.section}</div>}
+              <NavLink href={item.href}>{item.label}</NavLink>
+            </div>
+          ))}
+        </nav>
+        <div className="sidebar-foot">Demo data only. Today is {ix.snapshot.today}.</div>
+      </aside>
+      <div className="main">
+        <div className="topbar">
+          <span className="demo-banner">Synthetic demo data</span>
+          <div className="spacer" />
+          <Link href="/alerts" className="bell">
+            Alerts <b>{counts.critical}</b> <span className="muted">/ {counts.warning} / {counts.info}</span>
+          </Link>
+          <PersonaSwitcher current={viewer.userId} options={options} />
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
