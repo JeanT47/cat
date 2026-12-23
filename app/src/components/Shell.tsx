@@ -57,7 +57,7 @@ export function Shell({ viewer, children }: { viewer: CurrentUser; children: Rea
   return (
     <div className="shell">
       <aside className="sidebar">
-        <Link href={HOME[viewer.role]} className="logo"><span className="logo-eye" /> Cat&apos;s-Eye</Link>
+        <Link href={HOME[viewer.role]} className="logo"><img src="/logo.svg" alt="" className="logo-eye" width={32} height={32} /> <span className="logo-text">Cat&apos;s-Eye</span></Link>
         <nav className="nav">
           {menu.map((item) => (
             <div key={item.href}>

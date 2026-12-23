@@ -30,7 +30,8 @@ h3 { font-size: 13px; margin: 0 0 6px; color: var(--muted); font-weight: 600; te
 .shell { display: grid; grid-template-columns: 232px 1fr; min-height: 100vh; }
 .sidebar { background: #1d1612; color: #f3e9de; padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; position: sticky; top: 0; height: 100vh; }
 .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; padding: 4px 8px 16px; }
-.logo-eye { width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle at 50% 50%, #1d1612 0 22%, var(--brand) 24% 100%); box-shadow: 0 0 0 2px #3a2c21 inset; }
+.logo-eye { width: 32px; height: 32px; image-rendering: pixelated; }
+.logo-text { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; font-size: 15px; }
 .nav a { display: block; padding: 8px 10px; border-radius: 8px; color: #d9c9b8; }
 .nav a:hover { background: #2b211a; color: #fff; }
 .nav a.active { background: var(--brand); color: #fff; font-weight: 600; }
