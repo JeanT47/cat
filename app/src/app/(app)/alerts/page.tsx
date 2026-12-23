@@ -8,7 +8,9 @@ import { RULES } from '@/domain/alerts/rules';
 import { ARCHIVE_AFTER_DAYS, NO_REPLY_DAYS, STAGE_LABEL, type AlertStage } from '@/domain/alerts/workflow';
 import { flatten, href } from '@/lib/format';
 import { getViewer } from '@/lib/session';
-import { proposedAsk } from '@/services/alert-actions';
+import { listActionLog, type ActionLogEntry } from '@/db/store';
+import { findTool } from '@/integrations/registry';
+import { proposalsFor } from '@/services/alert-actions';
 import { alertsFor, countByLevel, type AlertView } from '@/services/alerts';
 
 const MAX_SHOWN = 60;
@@ -46,6 +48,7 @@ function AlertList({ viewer, view, severity, rule, stage }: { viewer: Awaited<Re
   const counts = countByLevel(base);
   const shown = base.filter((a) => (!severity || a.severity === severity) && (!rule || a.ruleId === rule) && (!stage || a.stage === stage));
   const users = getIndex().snapshot.users;
+  const log = Map.groupBy(listActionLog(), (e) => e.alertKey);
   const nameOf = (id?: string) => (id === 'system' ? 'the system' : users.find((u) => u.id === id)?.name ?? id ?? '');
   const link = (extra: Record<string, string | undefined>) => href('/alerts', { tab: view, severity, rule, stage, ...extra });
 
@@ -72,7 +75,13 @@ function AlertList({ viewer, view, severity, rule, stage }: { viewer: Awaited<Re
       )}
       {shown.length === 0 && <div className="card muted">Nothing here.</div>}
       {shown.slice(0, MAX_SHOWN).map((a) => {
-        const ask = proposedAsk(viewer, a);
+        const proposals = proposalsFor(viewer, a).map((p) => {
+          const found = findTool(p.connectorId, p.tool)!;
+          return {
+            id: p.id, summary: p.summary, tool: `${found.connector.name} · ${found.tool.title}`, write: found.tool.risk === 'write',
+            editable: p.editable ? { label: p.editable === 'text' ? 'Message' : p.editable === 'note' ? 'Note' : 'Title', value: String(p.args[p.editable]) } : undefined,
+          };
+        });
         return (
           <div className="card" key={a.key} style={{ marginBottom: 10 }}>
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -87,13 +96,13 @@ function AlertList({ viewer, view, severity, rule, stage }: { viewer: Awaited<Re
               <table className="small"><tbody>{a.evidence.map((e, i) => <tr key={`${i}-${e.label}`}><td className="muted">{e.label}</td><td>{e.value}</td></tr>)}</tbody></table>
             )}
             {a.suggestion && <p className="small"><b>Suggested:</b> {a.suggestion}</p>}
-            <FollowUp item={a} nameOf={nameOf} />
+            <FollowUp item={a} nameOf={nameOf} actions={log.get(a.key) ?? []} />
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               {a.link && <Link className="btn small primary" href={a.link}>Open</Link>}
               <Link className="btn small" href={`/home?q=${encodeURIComponent(`Help me with this alert: ${a.title}. ${a.detail}`)}`}>Ask the assistant</Link>
               <AlertActions
                 alertKey={a.key} stage={a.stage}
-                ask={ask && { recipientName: ask.recipientName, text: ask.text }}
+                proposals={proposals}
                 pending={a.ask && { id: a.ask.id, replyText: a.ask.replyText, suggestion: a.ask.proposal }}
               />
             </div>
@@ -106,9 +115,9 @@ function AlertList({ viewer, view, severity, rule, stage }: { viewer: Awaited<Re
 }
 
 /** Owner, note, and the question asked with its answer: what was done about the alert so far. */
-function FollowUp({ item, nameOf }: { item: Awaited<ReturnType<typeof alertsFor>>[number]; nameOf: (id?: string) => string }) {
+function FollowUp({ item, nameOf, actions }: { item: Awaited<ReturnType<typeof alertsFor>>[number]; nameOf: (id?: string) => string; actions: ActionLogEntry[] }) {
   const { case: c, ask } = item;
-  if (!c && !ask) return null;
+  if (!c && !ask && actions.length === 0) return null;
   const who = nameOf(c?.ownerId ?? c?.updatedBy);
   const line: Record<string, string> = {
     seen: `${who} has seen it`,
@@ -123,6 +132,10 @@ function FollowUp({ item, nameOf }: { item: Awaited<ReturnType<typeof alertsFor>
   return (
     <div className="small" style={{ background: 'var(--brand-soft)', borderRadius: 8, padding: '8px 10px', margin: '6px 0' }}>
       {c && <div><b>{line[item.stage]}</b>{c.note ? ` · ${c.note}` : ''}</div>}
+      {actions.filter((e) => e.status !== 'running').map((e) => (
+        <div key={e.id}>{e.status === 'done' ? '✓' : e.status === 'failed' ? '✗' : '–'} {e.status === 'rejected' ? `Rejected: ${e.summary}` : e.status === 'failed' ? `Failed: ${e.summary} (${e.error})` : e.result}
+          {' '}<span className="muted">by {nameOf(e.decidedBy)}, {e.decidedOn}</span></div>
+      ))}
       {ask && (
         <>
           <div>Asked {nameOf(ask.recipientId)} on Slack on {ask.askedOn} (simulated){!ask.replyText && item.stage !== 'no_reply' && `, answer expected by ${ask.dueDate}`}

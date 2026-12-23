@@ -31,7 +31,16 @@ CREATE TABLE IF NOT EXISTS alert_asks (
   message_id TEXT NOT NULL, question TEXT NOT NULL, due_date TEXT NOT NULL,
   reply_text TEXT, replied_at TEXT, replied_on TEXT, replied_by TEXT, proposal TEXT
 );
-CREATE INDEX IF NOT EXISTS alert_asks_key ON alert_asks (alert_key);`;
+CREATE INDEX IF NOT EXISTS alert_asks_key ON alert_asks (alert_key);
+
+-- Every action an alert proposed that a person decided on (approved and run, failed, or rejected).
+-- status: running | done | failed | rejected. A "running" row also blocks a second click on the same action.
+CREATE TABLE IF NOT EXISTS action_log (
+  id TEXT PRIMARY KEY, alert_key TEXT NOT NULL, proposal_id TEXT NOT NULL, connector_id TEXT NOT NULL, tool TEXT NOT NULL,
+  args TEXT NOT NULL, summary TEXT NOT NULL, decided_by TEXT NOT NULL, decided_at TEXT NOT NULL, decided_on TEXT NOT NULL,
+  status TEXT NOT NULL, result TEXT, error TEXT
+);
+CREATE INDEX IF NOT EXISTS action_log_key ON action_log (alert_key);`;
 
 let connection: Database.Database | null = null;
 

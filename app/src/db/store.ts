@@ -112,6 +112,52 @@ export function saveReplyProposal(askId: string, proposal: ReplyProposal): void 
   db().prepare('UPDATE alert_asks SET proposal = ? WHERE id = ?').run(JSON.stringify(proposal), askId);
 }
 
+export interface ActionLogEntry {
+  id: string;
+  alertKey: string;
+  proposalId: string;
+  connectorId: string;
+  tool: string;
+  args: Record<string, unknown>;
+  summary: string;
+  decidedBy: string;
+  decidedAt: string;
+  /** Day in the app's calendar. */
+  decidedOn: string;
+  status: 'running' | 'done' | 'failed' | 'rejected';
+  result?: string;
+  error?: string;
+}
+
+const toActionLog = (r: Row): ActionLogEntry => ({
+  id: r.id, alertKey: r.alert_key, proposalId: r.proposal_id, connectorId: r.connector_id, tool: r.tool, args: JSON.parse(r.args), summary: r.summary,
+  decidedBy: r.decided_by, decidedAt: r.decided_at, decidedOn: r.decided_on, status: r.status, result: r.result ?? undefined, error: r.error ?? undefined,
+});
+
+/** The decisions taken on alert actions, oldest first; for one alert, or all. */
+export function listActionLog(alertKey?: string): ActionLogEntry[] {
+  const rows = alertKey
+    ? db().prepare('SELECT * FROM action_log WHERE alert_key = ? ORDER BY decided_at, rowid').all(alertKey)
+    : db().prepare('SELECT * FROM action_log ORDER BY decided_at, rowid').all();
+  return (rows as Row[]).map(toActionLog);
+}
+
+/** Records a decision on a proposed action. Always writes an audit entry. */
+export function logAction(actor: string, today: string, input: Omit<ActionLogEntry, 'id' | 'decidedBy' | 'decidedAt' | 'decidedOn'>): string {
+  const id = newId('act');
+  db().prepare('INSERT INTO action_log (id, alert_key, proposal_id, connector_id, tool, args, summary, decided_by, decided_at, decided_on, status, result, error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run(id, input.alertKey, input.proposalId, input.connectorId, input.tool, JSON.stringify(input.args), input.summary, actor, now(), today, input.status, input.result ?? null, input.error ?? null);
+  audit(actor, `alert.action.${input.status}`, input.alertKey, { actionId: id, connector: input.connectorId, tool: input.tool, summary: input.summary });
+  return id;
+}
+
+/** Sets the outcome of an action that was running. */
+export function finishAction(actor: string, id: string, outcome: { status: 'done' | 'failed'; result?: string; error?: string }): void {
+  db().prepare('UPDATE action_log SET status = ?, result = ?, error = ? WHERE id = ?').run(outcome.status, outcome.result ?? null, outcome.error ?? null, id);
+  const entry = db().prepare('SELECT alert_key FROM action_log WHERE id = ?').get(id) as Row;
+  audit(actor, `alert.action.${outcome.status}`, entry.alert_key, { actionId: id, error: outcome.error });
+}
+
 // ---------- staffing requests ----------
 
 export interface StaffingRequest {

@@ -1,20 +1,21 @@
 /**
- * What a person can do with an alert: change its shared status, or ask a question about it on Slack and handle the answer.
+ * What a person can do with an alert: change its shared status, approve or reject the actions it proposes (a Slack question,
+ * a CRM note, a calendar event...), and record the answer to a question.
  * Every function first checks that the viewer is allowed to see the alert, so a key cannot be used to touch somebody else's.
  *
- * Questions go through the Slack safety ladder (see `services/slack.ts`): a direct message is always simulated, never posted for real.
+ * Actions run through the connectors in `integrations/`. Nothing runs without a person's approval, and every decision is logged.
  */
 import { z } from 'zod';
 import { getIndex } from '@/db/repository';
-import { clearAlertCase, createAlertAsk, getAlertAsk, saveAlertCase, saveAlertReply, saveReplyProposal, saveSlackDraft } from '@/db/store';
+import { clearAlertCase, createAlertAsk, finishAction, getAlertAsk, listActionLog, logAction, saveAlertCase, saveAlertReply, saveReplyProposal } from '@/db/store';
 import type { Viewer } from '@/domain/alerts/engine';
-import { askFor, type AskSpec } from '@/domain/alerts/followups';
+import { playbookFor, type ProposedAction } from '@/domain/alerts/playbook';
 import { dueDateFor, SNOOZE_DAYS, type ReplyProposal } from '@/domain/alerts/workflow';
 import { addDays } from '@/domain/dates';
 import type { ChatModel } from '@/llm/mistral';
 import { llmConfigured, mistralModel } from '@/llm/mistral';
+import { findTool } from '@/integrations/registry';
 import { alertFor, type AlertItem } from './alerts';
-import { simulatePost } from './slack';
 
 export type StatusAction = 'seen' | 'snooze' | 'dismiss' | 'resolve' | 'reopen';
 
@@ -32,29 +33,63 @@ export function changeStatus(viewer: Viewer, key: string, action: StatusAction, 
   }
 }
 
-/** The question this alert proposes to ask, or undefined: nobody to ask, or a question is already waiting for its answer. */
-export function proposedAsk(viewer: Viewer, alert: AlertItem): AskSpec | undefined {
-  if (alert.stage === 'waiting' || alert.stage === 'replied') return undefined;
-  if (alert.stage === 'snoozed' || alert.stage === 'dismissed' || alert.stage === 'resolved' || alert.stage === 'archived') return undefined;
-  return askFor(getIndex(), alert, viewer.userId);
+/** A "running" mark older than this no longer blocks a new click (the process that set it probably died). */
+const STALE_RUNNING_MS = 120_000;
+
+/**
+ * The actions this alert proposes to the viewer: only tools the viewer's role may use, and none already taken.
+ * A question stays proposed while the alert is new, seen or unanswered, and disappears while it waits for an answer; the other actions stay until taken.
+ */
+export function proposalsFor(viewer: Viewer, alert: AlertItem): ProposedAction[] {
+  if (!['new', 'seen', 'waiting', 'replied', 'no_reply'].includes(alert.stage)) return [];
+  const waiting = alert.stage === 'waiting' || alert.stage === 'replied';
+  const ix = getIndex();
+  const log = listActionLog(alert.key);
+  const taken = (id: string, statuses: string[]) => log.some((e) => e.proposalId === id && statuses.includes(e.status)
+    && (e.status !== 'running' || Date.now() - Date.parse(e.decidedAt) < STALE_RUNNING_MS));
+
+  return playbookFor(ix, alert, viewer.userId, ix.snapshot.today)
+    .filter((p) => findTool(p.connectorId, p.tool)?.tool.roles.includes(viewer.role))
+    .filter((p) => (p.waitForReplyFrom ? !waiting && !taken(p.id, ['running']) : !taken(p.id, ['running', 'done', 'rejected'])));
 }
 
 /**
- * Sends the question (simulated Slack direct message) and puts the alert in "waiting for a reply".
- * The text is the one the person saw and may have edited; it is what is sent.
+ * Approves or rejects one proposed action. The client only names the action; what runs is looked up again here from the alert,
+ * so nobody can ask for a tool the alert did not propose. `edit` replaces the one field the proposal lets a person change.
+ * Every decision is written to the action log. Throws with a readable reason when the action fails.
  */
-export function sendAsk(viewer: Viewer, key: string, text: string): void {
+export async function decideAction(viewer: Viewer, key: string, proposalId: string, decision: 'approve' | 'reject', edit?: string): Promise<string> {
   const alert = alertFor(viewer, key);
-  const spec = proposedAsk(viewer, alert);
-  if (!spec) throw new Error('There is nobody to ask about this alert, or a question is already waiting.');
-  const body = text.trim();
-  if (!body) throw new Error('The message is empty.');
-
+  const proposal = proposalsFor(viewer, alert).find((p) => p.id === proposalId);
+  if (!proposal) throw new Error('This action is no longer available.');
   const today = getIndex().snapshot.today;
-  const message = saveSlackDraft(viewer.userId, { channel: spec.channel, text: body, dealId: alert.dealId, link: alert.link });
-  simulatePost(viewer.userId, message.id);
-  createAlertAsk(viewer.userId, { alertKey: key, recipientId: spec.recipientId, messageId: message.id, question: body, today, dueDate: dueDateFor(today) });
-  saveAlertCase(viewer.userId, alert, today, { status: 'waiting', ownerId: viewer.userId });
+  const entry = { alertKey: key, proposalId, connectorId: proposal.connectorId, tool: proposal.tool, summary: proposal.summary };
+
+  if (decision === 'reject') {
+    logAction(viewer.userId, today, { ...entry, args: proposal.args, status: 'rejected' });
+    return 'Rejected.';
+  }
+
+  const args = { ...proposal.args };
+  if (edit !== undefined && proposal.editable) args[proposal.editable] = edit.trim();
+  const { tool } = findTool(proposal.connectorId, proposal.tool)!;
+  const checked = tool.schema.safeParse(args);
+  if (!checked.success) throw new Error(`The action is not valid: ${checked.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join(', ')}`);
+
+  const id = logAction(viewer.userId, today, { ...entry, args, status: 'running' });
+  try {
+    const result = await tool.run(checked.data, { actor: viewer.userId, today });
+    finishAction(viewer.userId, id, { status: 'done', result: result.summary });
+    if (proposal.waitForReplyFrom) {
+      const messageId = String((result.data as { messageId?: string } | undefined)?.messageId ?? '');
+      createAlertAsk(viewer.userId, { alertKey: key, recipientId: proposal.waitForReplyFrom, messageId, question: String(args[proposal.editable ?? 'text']), today, dueDate: dueDateFor(today) });
+      saveAlertCase(viewer.userId, alert, today, { status: 'waiting', ownerId: viewer.userId });
+    }
+    return result.summary;
+  } catch (error) {
+    finishAction(viewer.userId, id, { status: 'failed', error: (error as Error).message });
+    throw error;
+  }
 }
 
 const Proposal = z.object({ outcome: z.enum(['resolve', 'keep_open', 'follow_up']), summary: z.string().max(300) });

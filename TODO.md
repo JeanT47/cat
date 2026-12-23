@@ -73,7 +73,7 @@ Last updated: 2026-12-22. Items marked **to validate** need Jean's go before any
 ## Alert follow-up: next steps
 
 - [ ] Read the answers from real Slack: a Slack app with a bot token, the scopes to read direct messages, and the events endpoint (the webhook of today only posts to one channel); then `recordReply` is called by the endpoint instead of by a person
-- [ ] Questions to other tools than Slack (email, Teams); the same `alert_asks` table can hold them
+- [ ] Doc 13, section 3: the agent that proposes actions (step 3), skills life cycle and moderation (step 4), learning from decisions, real MCP servers, quota and kill switch per connector
 - [ ] "Create a hiring plan" as an action on the skill-gap alert (reuse the forecast hiring needs)
 - [ ] Delays (3 days, 14 days) editable on the rules page
 - [ ] Questions for more alert types (weak match, long bench) once the right person to ask is decided

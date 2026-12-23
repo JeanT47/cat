@@ -20,6 +20,7 @@ To run it: see `app/README.md`.
 | `deck/` | PowerPoint slides (architecture and flows) |
 | `10_llm_use_map.md` | Where a language model or a forecasting model (Timestral) can help; guardrails |
 | `12_performance.md` | Performance review: what was slow, what was changed, how to run it fast, what is left |
+| `13_actions_and_connectors.md` | The AI acts, a person approves: proposed actions, connectors (simulated, MCP), what is left |
 | `11_alerts_llm_and_user.md` | Design of user-defined and model-assisted alerts for production (to decide) |
 | `09_product_readme.md` | Product README for shipping: install, configure, what is safe, production checklist |
 | `TODO.md` | What is left to do, to validate or to verify |
@@ -62,6 +63,8 @@ To run it: see `app/README.md`.
 | 32 | Search by meaning: table `embeddings`, `npm run embeddings` or the Connectors button, 15% of the match score, assistant tool `search_by_meaning`, "Similar missions" on the deal page, "Compare: rules only" for manual validation; settings `MISTRAL_MODEL_CHAT / _INGEST / _SMALL / _EMBED` |
 | 33 | Performance review (doc 12): `npm run dev` uses Turbopack, the demand series and the date arithmetic are faster, a cache regression of the search by meaning is fixed; use `npm run prod` for demos |
 | 34 | Alert follow-up (doc 05, section 3): the status of an alert is shared (new, seen, waiting for a reply, reply received, no reply, resolved, archived, plus snoozed and dismissed) with an owner; an alert can ask a question on Slack (simulated direct message, editable, no figures) and waits 3 days for the answer; the small model only suggests what to do with the answer, a person decides; alerts whose cause is gone are archived at once, resolved ones after 14 days |
+| 35 | Landing page at `/` (retro arcade look, pixel cat, three "players" = the three roles, six "levels" = main features). It replaces the old redirect to `/home`; a START button signs in as the demo person of that role. The logo is a pixel-art cat's eye. No data on the page except three demo names |
+| 36 | The AI acts, a person approves (doc 13): an alert proposes actions (Slack question, CRM note, calendar event); each one runs through a connector tool only after a click, with the server re-checking the action, the role and the arguments; every decision is logged. Connectors share one shape (simulated or live, tools read or write); real tools plug in through `MCP_SERVERS` after the demo. Validated by Jean: Leadership validates rule changes, nothing runs without a click, steps 1 to 4 before the demo, learning after |
 
 ## Open questions
 

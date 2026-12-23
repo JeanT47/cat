@@ -304,47 +304,78 @@ describe('alert follow-up', () => {
     const { alertFor } = await import('@/services/alerts');
     return alertFor(viewer, key);
   };
+  const leadershipViewer = { userId: 'lead1', role: 'leadership' as const };
   const proposalStub = (outcome: string): ChatModel => ({ complete: async () => ({ content: JSON.stringify({ outcome, summary: 'Rates were cut.' }), toolCalls: [] }) });
 
-  it('a question on Slack puts the alert on hold, once, and the answer comes back to the person who asked', async () => {
+  const askable = async (viewer: typeof manager) => {
     const { alertsFor } = await import('@/services/alerts');
-    const { proposedAsk, sendAsk, recordReply, changeStatus } = await import('@/services/alert-actions');
-    const { listSlack, listAlertAsks } = await import('@/db/store');
+    const { proposalsFor } = await import('@/services/alert-actions');
+    const alert = alertsFor(viewer).find((a) => proposalsFor(viewer, a).some((p) => p.waitForReplyFrom));
+    expect(alert, 'the viewer has an alert that proposes a question').toBeDefined();
+    return { alert: alert!, proposal: proposalsFor(viewer, alert!).find((p) => p.waitForReplyFrom)! };
+  };
 
-    const target = alertsFor(manager).find((a) => proposedAsk(manager, a));
-    expect(target, 'the manager has an alert that proposes a question').toBeDefined();
-    const spec = proposedAsk(manager, target!)!;
-    expect(spec.text).not.toMatch(/\$|%|daily rate/i); // no figures in a message
+  it('approving the Slack question runs it (simulated), puts the alert on hold once, and the answer comes back to the person who asked', async () => {
+    const { alertsFor } = await import('@/services/alerts');
+    const { decideAction, recordReply, changeStatus } = await import('@/services/alert-actions');
+    const { listSlack, listAlertAsks, listActionLog } = await import('@/db/store');
 
-    sendAsk(manager, target!.key, spec.text);
-    expect((await stage(manager, target!.key)).stage).toBe('waiting');
-    expect(listSlack().find((m) => m.channel === spec.channel)?.status).toBe('simulated'); // a direct message never leaves the app
-    expect(() => sendAsk(manager, target!.key, spec.text)).toThrow(); // one question at a time
+    const { alert, proposal } = await askable(manager);
+    expect(String(proposal.args.text)).not.toMatch(/\$|%|daily rate/i); // no figures in a message
 
-    const ask = listAlertAsks().find((a) => a.alertKey === target!.key)!;
+    await decideAction(manager, alert.key, proposal.id, 'approve');
+    expect((await stage(manager, alert.key)).stage).toBe('waiting');
+    expect(listSlack().find((m) => m.channel === `@${proposal.args.to}`)?.status).toBe('simulated'); // a direct message never leaves the app
+    expect(listActionLog(alert.key).find((e) => e.proposalId === proposal.id)).toMatchObject({ status: 'done', decidedBy: manager.userId });
+    await expect(decideAction(manager, alert.key, proposal.id, 'approve')).rejects.toThrow(); // one question at a time
+
+    const ask = listAlertAsks().find((a) => a.alertKey === alert.key)!;
     expect(await recordReply(manager, ask.id, 'Rates were cut in November to win the extension.', proposalStub('resolve'))).toMatchObject({ outcome: 'resolve' });
-    const answered = await stage(manager, target!.key);
+    const answered = await stage(manager, alert.key);
     expect(answered.stage).toBe('replied');
     expect(answered.ask?.proposal?.summary).toBe('Rates were cut.');
 
-    changeStatus(manager, target!.key, 'resolve', 'Explained by the extension discount');
-    const { alertsFor: list } = await import('@/services/alerts');
-    expect(list(manager).some((a) => a.key === target!.key)).toBe(false);
-    const closed = list(manager, 'closed').find((a) => a.key === target!.key);
+    changeStatus(manager, alert.key, 'resolve', 'Explained by the extension discount');
+    expect(alertsFor(manager).some((a) => a.key === alert.key)).toBe(false);
+    const closed = alertsFor(manager, 'closed').find((a) => a.key === alert.key);
     expect(closed?.stage).toBe('resolved');
     expect(closed?.case).toMatchObject({ ownerId: manager.userId, note: 'Explained by the extension discount' });
   });
 
-  it('an answer the model cannot read still gets saved, with no suggestion', async () => {
+  it('a person can edit the message before approving, and only that field', async () => {
+    const { decideAction } = await import('@/services/alert-actions');
+    const { listActionLog } = await import('@/db/store');
+    const { alert, proposal } = await askable(manager);
+    await decideAction(manager, alert.key, proposal.id, 'approve', 'Hi, quick question: is the extension signed?');
+    const entry = listActionLog(alert.key).find((e) => e.proposalId === proposal.id && e.status === 'done')!;
+    expect(entry.args.text).toBe('Hi, quick question: is the extension signed?');
+    expect(entry.args.to).toBe(proposal.args.to);
+  });
+
+  it('a rejected action is logged and not proposed again; an action that fails says why', async () => {
     const { alertsFor } = await import('@/services/alerts');
-    const { proposedAsk, sendAsk, recordReply } = await import('@/services/alert-actions');
+    const { decideAction, proposalsFor } = await import('@/services/alert-actions');
+    const { listActionLog } = await import('@/db/store');
+    const alert = alertsFor(leadershipViewer).find((a) => proposalsFor(leadershipViewer, a).some((p) => p.id === 'crm.add_note'))!;
+    expect(alert).toBeDefined();
+    await decideAction(leadershipViewer, alert.key, 'crm.add_note', 'reject');
+    expect(listActionLog(alert.key).at(-1)).toMatchObject({ proposalId: 'crm.add_note', status: 'rejected' });
+    expect(proposalsFor(leadershipViewer, alert).some((p) => p.id === 'crm.add_note')).toBe(false);
+
+    const other = alertsFor(leadershipViewer).find((a) => a.key !== alert.key && proposalsFor(leadershipViewer, a).some((p) => p.id === 'crm.add_note'))!;
+    await expect(decideAction(leadershipViewer, other.key, 'crm.add_note', 'approve', '   ')).rejects.toThrow(/not valid/);
+    await expect(decideAction(leadershipViewer, other.key, 'github.delete_repo', 'approve')).rejects.toThrow(/no longer available/); // the body cannot name a tool
+  });
+
+  it('an answer the model cannot read still gets saved, with no suggestion', async () => {
+    const { decideAction, recordReply } = await import('@/services/alert-actions');
     const { listAlertAsks } = await import('@/db/store');
-    const target = alertsFor(manager).find((a) => proposedAsk(manager, a))!;
-    sendAsk(manager, target.key, 'Hi, any news?');
-    const ask = listAlertAsks().find((a) => a.alertKey === target.key)!;
+    const { alert, proposal } = await askable(manager);
+    await decideAction(manager, alert.key, proposal.id, 'approve', 'Hi, any news?');
+    const ask = listAlertAsks().find((a) => a.alertKey === alert.key)!;
     const broken: ChatModel = { complete: async () => ({ content: 'not json', toolCalls: [] }) };
     expect(await recordReply(manager, ask.id, 'Yes, it is fine.', broken)).toBeUndefined();
-    expect((await stage(manager, target.key)).ask?.replyText).toBe('Yes, it is fine.');
+    expect((await stage(manager, alert.key)).ask?.replyText).toBe('Yes, it is fine.');
   });
 
   it('nobody can touch an alert they cannot see, and the status is shared', async () => {

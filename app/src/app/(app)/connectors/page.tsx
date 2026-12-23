@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { SyncEmbeddingsButton } from '@/components/SyncEmbeddingsButton';
 import { PageTitle } from '@/components/ui';
+import { allConnectors } from '@/integrations/registry';
 import { requireRole } from '@/lib/session';
 import { listConnectors, type ConnectorStatus } from '@/services/connectors';
 import { embeddingStatus } from '@/services/embeddings';
@@ -19,6 +20,7 @@ export default async function ConnectorsPage() {
   const connectors = listConnectors();
   const categories = [...new Set(connectors.map((c) => c.category))];
   const index = embeddingStatus();
+  const toolConnectors = allConnectors();
 
   return (
     <>
@@ -38,6 +40,28 @@ export default async function ConnectorsPage() {
           {index.kinds.map((k) => <li key={k.kind}>{{ person: 'Profiles', role: 'Roles of open deals', deal: 'Missions' }[k.kind]}: {k.indexed} of {k.total} indexed</li>)}
         </ul>
         <SyncEmbeddingsButton pending={index.pending} configured={index.configured} />
+      </section>
+      <section className="card" style={{ marginBottom: 18 }}>
+        <h2>Tools the alerts can use</h2>
+        <p className="small muted">
+          An alert proposes actions that run through these tools, and only after a person approves each one. A <b>read</b> tool looks something up;
+          a <b>write</b> tool changes something outside Cat&apos;s-Eye. In the demo every built-in connector is simulated: nothing leaves the app.
+          To plug a real tool through MCP, list its server and the tools to offer in <code>MCP_SERVERS</code> (see <code>.env.example</code>).
+        </p>
+        <table className="small">
+          <thead><tr><th>Connector</th><th>Mode</th><th>Tool</th><th>Type</th><th>Who can approve</th></tr></thead>
+          <tbody>
+            {toolConnectors.flatMap((c) => c.tools.map((t, i) => (
+              <tr key={`${c.id}.${t.name}`}>
+                <td>{i === 0 ? <><b>{c.name}</b><div className="muted">{c.note}</div></> : ''}</td>
+                <td>{i === 0 ? <span className={`badge ${c.mode === 'live' ? 'ok' : 'info'}`}>{c.mode}</span> : ''}</td>
+                <td>{t.title}</td>
+                <td>{t.risk}</td>
+                <td>{t.roles.join(', ').replaceAll('_', ' ')}</td>
+              </tr>
+            )))}
+          </tbody>
+        </table>
       </section>
       {categories.map((category) => (
         <section key={category} style={{ marginBottom: 18 }}>
