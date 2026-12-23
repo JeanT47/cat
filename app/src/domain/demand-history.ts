@@ -5,7 +5,7 @@
  * These series are what a forecasting model learns from (docs/10, section 3).
  * Only won deals (signed, active, completed) count; for weeks after today they are the commitments already signed.
  */
-import { overlap, weekdaysIn, addDays } from './dates';
+import { addDays, maxDate, minDate, overlap, toDayNumber, weekdaysIn } from './dates';
 import type { Index } from './index';
 import { isPipeline, isSigned } from './revenue';
 import type { Deal, DealRole, IsoDate, Person } from './types';
@@ -42,18 +42,25 @@ export function weeklyDemand(
     return values;
   };
   if (weeks.length === 0) return series;
+  // Day numbers are compared instead of date strings, and the working days of a deal in a week are counted once per deal, not once per role.
+  const weekFirst = weeks.map(toDayNumber);
   const horizon = { start: weeks[0], end: addDays(weeks[weeks.length - 1], 6) };
 
   for (const deal of ix.snapshot.deals) {
     if (!include(deal) || !overlap(horizon, deal)) continue;
-    for (const role of ix.rolesByDeal.get(deal.id) ?? []) {
-      const keys = demandKeys(ix, split, deal, role);
-      weeks.forEach((week, i) => {
-        const o = overlap({ start: week, end: addDays(week, 6) }, deal);
-        if (!o) return;
-        const fte = (role.fte * weekdaysIn(o) * weight(deal)) / 5;
-        for (const { key, share } of keys) slot(key)[i] += fte * share;
-      });
+    const roles = ix.rolesByDeal.get(deal.id) ?? [];
+    if (roles.length === 0) continue;
+    const dealFirst = toDayNumber(deal.start);
+    const dealLast = toDayNumber(deal.end);
+    const share = weight(deal);
+    for (let i = 0; i < weeks.length; i++) {
+      if (weekFirst[i] > dealLast || weekFirst[i] + 6 < dealFirst) continue;
+      const days = weekdaysIn({ start: maxDate(weeks[i], deal.start), end: minDate(addDays(weeks[i], 6), deal.end) });
+      if (days === 0) continue;
+      for (const role of roles) {
+        const fte = (role.fte * days * share) / 5;
+        for (const { key, share: part } of demandKeys(ix, split, deal, role)) slot(key)[i] += fte * part;
+      }
     }
   }
   return series;

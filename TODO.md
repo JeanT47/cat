@@ -30,6 +30,13 @@ Last updated: 2026-12-22. Items marked **to validate** need Jean's go before any
 - [ ] Test Flash on the chat and on the Inbox reader with real examples before switching the default
 - [ ] Golden set of real examples for each model use, with a precision target
 
+## Performance (see 12_performance.md)
+
+- [x] Review done: dev server on Turbopack, forecast 2.0 s to 0.3 s, manager page 0.35 s to 0.1 s, faster dates
+- [ ] Compute forecast and alerts in the background after a data change; keep the alert counter in memory
+- [ ] Memoise the staffing and revenue views by period, dimension and filters
+- [ ] Stream the chat answer once Mistral is connected
+
 ## Interactive demo (ideas, to discuss before building)
 
 - [ ] A guided tour: a "Demo" button with 5 steps (open home as leadership, sign a deal from a pasted meeting, see the Slack message, switch to the staffing manager, find who is available for the new role, apply the plan)

@@ -19,6 +19,7 @@ To run it: see `app/README.md`.
 | `08_api_and_code_reference.md` | Pages, HTTP API, code map, alert rules, known limitations |
 | `deck/` | PowerPoint slides (architecture and flows) |
 | `10_llm_use_map.md` | Where a language model or a forecasting model (Timestral) can help; guardrails |
+| `12_performance.md` | Performance review: what was slow, what was changed, how to run it fast, what is left |
 | `11_alerts_llm_and_user.md` | Design of user-defined and model-assisted alerts for production (to decide) |
 | `09_product_readme.md` | Product README for shipping: install, configure, what is safe, production checklist |
 | `TODO.md` | What is left to do, to validate or to verify |
@@ -59,6 +60,7 @@ To run it: see `app/README.md`.
 | 30 | 12-month forecast page for Leadership (`/leadership/forecast`): weekly demand series, a model interface with a built-in baseline and a Timestral adapter that stays OFF until the license is approved; signed demand stays exact, the model only predicts what is not in the pipe; hiring needs by skill domain and location, always aggregated; a replay of the past says whether a model beats "repeat the last value" |
 | 31 | Models by job (chat Large, Inbox Flash, small tasks Nano, search by meaning Embed, forecast Timestral off, transcription idea) and the token rationale are in the deck and in doc 10; a Run cost page (`/leadership/costs`, Leadership) estimates tokens per action and monthly cost from prices the user types (no price is stored). Embeddings (profiles, roles, missions) and one model setting per job are **built** (decision 32), waiting for a key |
 | 32 | Search by meaning: table `embeddings`, `npm run embeddings` or the Connectors button, 15% of the match score, assistant tool `search_by_meaning`, "Similar missions" on the deal page, "Compare: rules only" for manual validation; settings `MISTRAL_MODEL_CHAT / _INGEST / _SMALL / _EMBED` |
+| 33 | Performance review (doc 12): `npm run dev` uses Turbopack, the demand series and the date arithmetic are faster, a cache regression of the search by meaning is fixed; use `npm run prod` for demos |
 
 ## Open questions
 

@@ -6,10 +6,36 @@ import type { IsoDate, Period } from './types';
 
 const DAY_MS = 86_400_000;
 
-/** Number of whole days since 1970-01-01 (UTC) for an ISO date. */
-export const toDayNumber = (d: IsoDate): number => Math.floor(Date.parse(`${d}T00:00:00Z`) / DAY_MS);
+/** Number of whole days since 1970-01-01 (UTC) for an ISO date. Plain integer arithmetic (no Date object): it is called millions of times by the dashboards. */
+export function toDayNumber(d: IsoDate): number {
+  if (d.length === 10 && d.charCodeAt(4) === 45 && d.charCodeAt(7) === 45) {
+    const month = Number(d.slice(5, 7));
+    const day = Number(d.slice(8, 10));
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const year = Number(d.slice(0, 4)) - (month <= 2 ? 1 : 0);
+      const era = Math.floor(year / 400);
+      const yearOfEra = year - era * 400;
+      const dayOfYear = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+      return era * 146097 + yearOfEra * 365 + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100) + dayOfYear - 719468;
+    }
+  }
+  return Math.floor(Date.parse(`${d}T00:00:00Z`) / DAY_MS); // anything that is not YYYY-MM-DD (NaN for an invalid date)
+}
+
 /** Inverse of `toDayNumber`: the ISO date for a day count since 1970-01-01. */
-export const fromDayNumber = (n: number): IsoDate => new Date(n * DAY_MS).toISOString().slice(0, 10);
+export function fromDayNumber(n: number): IsoDate {
+  if (!Number.isInteger(n)) return new Date(n * DAY_MS).toISOString().slice(0, 10);
+  const z = n + 719468;
+  const era = Math.floor(z / 146097);
+  const dayOfEra = z - era * 146097;
+  const yearOfEra = Math.floor((dayOfEra - Math.floor(dayOfEra / 1460) + Math.floor(dayOfEra / 36524) - Math.floor(dayOfEra / 146096)) / 365);
+  const dayOfYear = dayOfEra - (365 * yearOfEra + Math.floor(yearOfEra / 4) - Math.floor(yearOfEra / 100));
+  const monthIndex = Math.floor((5 * dayOfYear + 2) / 153);
+  const day = dayOfYear - Math.floor((153 * monthIndex + 2) / 5) + 1;
+  const month = monthIndex < 10 ? monthIndex + 3 : monthIndex - 9;
+  const year = yearOfEra + era * 400 + (month <= 2 ? 1 : 0);
+  return `${String(year).padStart(4, '0')}-${month < 10 ? '0' : ''}${month}-${day < 10 ? '0' : ''}${day}`;
+}
 
 /** The date n calendar days after d (n may be negative). */
 export const addDays = (d: IsoDate, n: number): IsoDate => fromDayNumber(toDayNumber(d) + n);
@@ -22,7 +48,7 @@ export function addMonths(d: IsoDate, n: number): IsoDate {
 }
 
 /** 0 = Sunday ... 6 = Saturday. */
-export const weekday = (d: IsoDate): number => new Date(`${d}T00:00:00Z`).getUTCDay();
+export const weekday = (d: IsoDate): number => (((toDayNumber(d) + 4) % 7) + 7) % 7; // 1970-01-01 was a Thursday
 /** True for Saturday and Sunday. */
 export const isWeekend = (d: IsoDate): boolean => weekday(d) === 0 || weekday(d) === 6;
 

@@ -11,7 +11,7 @@ import type { Deal, DealRole, Person } from './types';
 export type EmbeddingKind = 'person' | 'role' | 'deal';
 
 /** Cosine of the angle between two vectors: 1 means the same direction, 0 unrelated. 0 when a vector is empty or has no length. */
-export function cosine(a: number[], b: number[]): number {
+export function cosine(a: ArrayLike<number>, b: ArrayLike<number>): number {
   if (a.length === 0 || a.length !== b.length) return 0;
   let dot = 0;
   let na = 0;

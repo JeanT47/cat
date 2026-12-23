@@ -59,9 +59,9 @@ export function buildManagerView(ix: Index, locationId: string): ManagerView {
   }
   bench.sort((a, b) => a.allocationToday - b.allocationToday || a.freeFrom.localeCompare(b.freeFrom));
 
+  const mine = ix.snapshot.assignments.filter((a) => peopleIds.has(a.personId));
   const weeks = weeksBetween({ start: today, end: horizon }).map((week) => {
     const end = addDays(week, 6);
-    const mine = ix.snapshot.assignments.filter((a) => peopleIds.has(a.personId));
     return {
       week,
       starts: mine.filter((a) => a.start >= week && a.start <= end).length,

@@ -362,11 +362,18 @@ export interface StoredVector {
   itemId: string;
   model: string;
   textHash: string;
-  vector: number[];
+  vector: ArrayLike<number>;
 }
 
-const toBlob = (vector: number[]): Buffer => Buffer.from(new Float32Array(vector).buffer);
-const fromBlob = (blob: Buffer): number[] => Array.from(new Float32Array(blob.buffer, blob.byteOffset, blob.byteLength / 4));
+const toBlob = (vector: ArrayLike<number>): Buffer => Buffer.from(Float32Array.from(vector).buffer);
+// A copy: the buffer returned by SQLite is not always aligned on 4 bytes. Float32 is 4 times lighter than a JS array of numbers.
+const fromBlob = (blob: Buffer): Float32Array => new Float32Array(blob.buffer.slice(blob.byteOffset, blob.byteOffset + blob.byteLength));
+
+/** What is stored about each vector, without the vector itself: enough to know which texts are up to date, and much faster to read. */
+export function loadVectorHeads(): Omit<StoredVector, 'vector'>[] {
+  return (db().prepare('SELECT kind, item_id, model, text_hash FROM embeddings').all() as Row[])
+    .map((r) => ({ kind: r.kind, itemId: r.item_id, model: r.model, textHash: r.text_hash }));
+}
 
 /** All stored vectors of one kind (profiles, roles or missions). */
 export function loadVectors(kind: EmbeddingKind): StoredVector[] {

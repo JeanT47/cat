@@ -7,7 +7,7 @@
  */
 import crypto from 'node:crypto';
 import { getIndex } from '@/db/repository';
-import { audit, deleteVectors, embeddingStamp, listRequests, loadVectors, saveVectors, type StoredVector } from '@/db/store';
+import { audit, deleteVectors, embeddingStamp, listRequests, loadVectorHeads, loadVectors, saveVectors, type StoredVector } from '@/db/store';
 import type { Viewer } from '@/domain/alerts/engine';
 import type { Index } from '@/domain/index';
 import { cosine, dealText, profileText, roleText, type EmbeddingKind } from '@/domain/semantic';
@@ -65,7 +65,7 @@ export interface EmbeddingStatus {
 export function embeddingStatus(ix: Index = getIndex()): EmbeddingStatus {
   const model = modelFor('embed');
   const items = embeddingItems(ix);
-  const stored = new Map(KINDS.flatMap((k) => loadVectors(k)).map((v) => [`${v.kind}:${v.itemId}`, v]));
+  const stored = new Map(loadVectorHeads().map((v) => [`${v.kind}:${v.itemId}`, v]));
   const fresh = (i: EmbeddingItem): boolean => { const v = stored.get(`${i.kind}:${i.itemId}`); return v?.textHash === hashOf(i.text) && v.model === model; };
   return {
     configured: embeddingsConfigured(),
@@ -85,16 +85,29 @@ export interface SyncResult {
 
 // The vectors are kept in memory between requests. The stamp (row count and last update) tells when another process,
 // such as the command-line sync, wrote new ones.
-const cache = globalThis as unknown as { __catsEyeVectors?: { stamp: string; byKind: Map<EmbeddingKind, Map<string, number[]>> } };
+// The stamp is a database query, so it is read at most once every STAMP_CHECK_MS: it used to run for every role of every page
+// (about 250 ms on the manager page). Another process can therefore take up to that long to be noticed.
+const STAMP_CHECK_MS = 2000;
+const cache = globalThis as unknown as {
+  __catsEyeVectors?: { stamp: string; checkedAt: number; byKind: Map<EmbeddingKind, Map<string, ArrayLike<number>>> };
+};
 
-function vectorsOf(kind: EmbeddingKind): Map<string, number[]> {
-  const stamp = embeddingStamp();
-  if (cache.__catsEyeVectors?.stamp !== stamp) cache.__catsEyeVectors = { stamp, byKind: new Map() };
+function vectorsOf(kind: EmbeddingKind): Map<string, ArrayLike<number>> {
+  const nowMs = Date.now();
+  if (!cache.__catsEyeVectors || nowMs - cache.__catsEyeVectors.checkedAt > STAMP_CHECK_MS) {
+    const stamp = embeddingStamp();
+    cache.__catsEyeVectors = cache.__catsEyeVectors?.stamp === stamp
+      ? { ...cache.__catsEyeVectors, checkedAt: nowMs }
+      : { stamp, checkedAt: nowMs, byKind: new Map() };
+  }
   const { byKind } = cache.__catsEyeVectors;
   let map = byKind.get(kind);
   if (!map) byKind.set(kind, (map = new Map(loadVectors(kind).map((v) => [v.itemId, v.vector]))));
   return map;
 }
+
+/** True when some vectors exist, without computing anything. Pages use it to decide whether to show the "meaning" controls. */
+export const indexReady = (): boolean => vectorsOf('role').size > 0 && vectorsOf('person').size > 0;
 
 /** Forgets the vectors held in memory, so the next query reads the database again. */
 export function invalidateVectors(): void {
@@ -107,7 +120,7 @@ export function invalidateVectors(): void {
  */
 export async function syncEmbeddings(actor: string, embedder: Embedder = mistralEmbedder(), ix: Index = getIndex()): Promise<SyncResult> {
   const items = embeddingItems(ix);
-  const stored = new Map(KINDS.flatMap((k) => loadVectors(k)).map((v) => [`${v.kind}:${v.itemId}`, v]));
+  const stored = new Map(loadVectorHeads().map((v) => [`${v.kind}:${v.itemId}`, v]));
   const wanted = new Set(items.map((i) => `${i.kind}:${i.itemId}`));
 
   const changed = items.filter((i) => { const v = stored.get(`${i.kind}:${i.itemId}`); return v?.textHash !== hashOf(i.text) || v.model !== embedder.model; });
@@ -117,7 +130,7 @@ export async function syncEmbeddings(actor: string, embedder: Embedder = mistral
 
   let removed = 0;
   for (const kind of KINDS) {
-    const gone = loadVectors(kind).filter((v) => !wanted.has(`${kind}:${v.itemId}`)).map((v) => v.itemId);
+    const gone = loadVectorHeads().filter((v) => v.kind === kind && !wanted.has(`${kind}:${v.itemId}`)).map((v) => v.itemId);
     deleteVectors(kind, gone);
     removed += gone.length;
   }
@@ -148,7 +161,7 @@ export function similarDeals(viewer: Viewer, dealId: string, limit = 5, ix: Inde
   if (!own) return [];
   return visibleDeals(ix, viewer)
     .filter((d) => d.id !== dealId && deals.has(d.id))
-    .map((d) => ({ dealId: d.id, closeness: cosine(own, deals.get(d.id) as number[]) }))
+    .map((d) => ({ dealId: d.id, closeness: cosine(own, deals.get(d.id) as ArrayLike<number>) }))
     .sort((a, b) => b.closeness - a.closeness)
     .slice(0, limit);
 }
@@ -170,7 +183,7 @@ export async function searchByMeaning(
   const allowed = type === 'people' ? visiblePeople(ix, viewer).map((p) => p.id) : visibleDeals(ix, viewer).map((d) => d.id);
   return allowed
     .filter((id) => stored.has(id))
-    .map((id) => ({ type: kind as 'person' | 'deal', id, closeness: cosine(target, stored.get(id) as number[]) }))
+    .map((id) => ({ type: kind as 'person' | 'deal', id, closeness: cosine(target, stored.get(id) as ArrayLike<number>) }))
     .sort((a, b) => b.closeness - a.closeness)
     .slice(0, limit);
 }

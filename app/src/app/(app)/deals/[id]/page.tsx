@@ -11,7 +11,7 @@ import { dealCost, dealRevenue, isPipeline, isSigned } from '@/domain/revenue';
 import { flatten, pct, usd } from '@/lib/format';
 import { getViewer } from '@/lib/session';
 import { makeLinker } from '@/services/links';
-import { closenessFor, similarDeals } from '@/services/embeddings';
+import { closenessFor, indexReady, similarDeals } from '@/services/embeddings';
 import { candidatePool } from '@/services/plans';
 import { canSeeCost, canSeeDealValue, visibleDeals, visiblePeople } from '@/services/rights';
 
@@ -40,7 +40,7 @@ export default async function DealPage({ params, searchParams }: { params: Promi
   const full = { start: deal.start, end: deal.end };
   const onDealIds = new Set(roles.flatMap((r) => (ix.assignmentsByRole.get(r.id) ?? []).map((a) => a.personId)));
   const similar = similarDeals(viewer, deal.id);
-  const hasMeaning = roles.some((r) => closenessFor(r) !== undefined);
+  const hasMeaning = indexReady();
   const peopleOnThisDeal = [...onDealIds].map((id) => ix.person.get(id)).filter((p) => p !== undefined).map((p) => ({ id: p.id, name: p.name }));
 
   return (
