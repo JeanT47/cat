@@ -16,7 +16,28 @@
 .lp-tagline { font-size: clamp(16px, 2.6vw, 22px); font-weight: 700; margin: 0 0 8px; }
 .lp-cursor { animation: lp-blink 1s steps(2, start) infinite; color: var(--brand); }
 .lp-sub { margin: 0; color: var(--muted); }
-.lp-cat { max-width: 100%; height: auto; }
+/* the cat: eyes that follow the pointer, a wink every few seconds, a surprise on click */
+.lp-hero-cat { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.lp-cat-button { position: relative; width: min(330px, 70vw); aspect-ratio: 22 / 17; padding: 0; border: 0; background: none; cursor: pointer; }
+.lp-cat-button svg { display: block; width: 100%; height: 100%; }
+.lp-cat-button:focus-visible { outline: 3px dashed var(--ink); outline-offset: 6px; }
+.lp-cat-button.poof svg { animation: lp-poof 0.45s steps(5) forwards; }
+@keyframes lp-poof { 0% { transform: scale(1); } 40% { transform: scale(1.12, 0.88); } 70% { transform: scale(0.9, 1.1); } 100% { transform: scale(0.2); opacity: 0; } }
+.lp-spark { position: absolute; left: 50%; top: 50%; width: 10px; height: 10px; background: var(--brand); animation: lp-spark 0.45s steps(5) forwards; }
+.lp-spark:nth-child(even) { background: #ffc21a; }
+@keyframes lp-spark { from { transform: rotate(var(--a)) translateX(30px); opacity: 1; } to { transform: rotate(var(--a)) translateX(150px); opacity: 0; } }
+.lp-pupil { transition: transform 0.12s steps(2); }
+/* eyes: open all the time, closed for a moment. A wink (right eye) every 7 s, a blink (both) every 11 s.
+   Opacity, not visibility: a child that is "visible" would show through a hidden parent. */
+.lp-closed { opacity: 0; }
+.lp-eyes-blink { animation: lp-blink-hide 11s steps(1) infinite; }
+.lp-eye-wink { animation: lp-wink-hide 7s steps(1) infinite; }
+.lp-closed-blink { animation: lp-blink-show 11s steps(1) infinite; }
+.lp-closed-wink { animation: lp-wink-show 7s steps(1) infinite; }
+@keyframes lp-blink-hide { 0%, 70% { opacity: 1; } 70.01%, 72.5% { opacity: 0; } 72.51%, 100% { opacity: 1; } }
+@keyframes lp-blink-show { 0%, 70% { opacity: 0; } 70.01%, 72.5% { opacity: 1; } 72.51%, 100% { opacity: 0; } }
+@keyframes lp-wink-hide { 0%, 90% { opacity: 1; } 90.01%, 95% { opacity: 0; } 95.01%, 100% { opacity: 1; } }
+@keyframes lp-wink-show { 0%, 90% { opacity: 0; } 90.01%, 95% { opacity: 1; } 95.01%, 100% { opacity: 0; } }
 @keyframes lp-blink { to { visibility: hidden; } }
 
 .lp-h2 { font-size: 15px; letter-spacing: 0.14em; margin: 0 0 16px; color: var(--ink); }
@@ -46,6 +67,5 @@
   .lp { padding: 16px 16px 32px; }
   .lp-players, .lp-levels { grid-template-columns: 1fr; }
   .lp-hero { padding: 24px 0 32px; }
-  .lp-cat { width: 220px; }
 }
-@media (prefers-reduced-motion: reduce) { .lp-cursor { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .lp-cursor, .lp-eyes-blink, .lp-eye-wink, .lp-closed, .lp-pupil, .lp-cat-button.poof svg, .lp-spark { animation: none; transition: none; } }

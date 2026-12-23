@@ -1,5 +1,6 @@
 /** Landing page: what Cat's-Eye is, and the three ways into the demo (one per role). */
 import { EnterButton } from '@/components/EnterButton';
+import { HeroCat } from '@/components/HeroCat';
 import { getIndex } from '@/db/repository';
 import type { Role } from '@/domain/types';
 import { ROLE_LABEL } from '@/lib/session';
@@ -38,7 +39,7 @@ export default function Landing() {
           <p className="lp-tagline">See who is free, who fits, and what is coming.<span className="lp-cursor">_</span></p>
           <p className="lp-sub">The staffing tool for Forward Deployed Engineers.</p>
         </div>
-        <img src="/cat.svg" alt="A black pixel cat with two orange eyes" width={330} height={255} className="lp-px lp-cat" />
+        <HeroCat />
       </section>
 
       <section>
