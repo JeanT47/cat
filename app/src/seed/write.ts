@@ -33,7 +33,7 @@ export function writeAll(db: Database.Database, d: Snapshot, skills: SkillDefini
     insert(
       'INSERT INTO llm_skills (id, name, description, instructions, allowed_tools, allowed_roles, owner, version, status) VALUES (?,?,?,?,?,?,?,?,?)',
       skills,
-      (s) => [s.id, s.name, s.description, s.instructions, JSON.stringify(s.allowedTools), JSON.stringify(s.allowedRoles), 'system', 1, 'published'],
+      (s) => [s.id, s.name, s.description, s.instructions, JSON.stringify(s.allowedTools), JSON.stringify(s.allowedRoles), 'system', 1, 'active'],
     );
   })();
 }

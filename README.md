@@ -21,6 +21,7 @@ To run it: see `app/README.md`.
 | `10_llm_use_map.md` | Where a language model or a forecasting model (Timestral) can help; guardrails |
 | `12_performance.md` | Performance review: what was slow, what was changed, how to run it fast, what is left |
 | `13_actions_and_connectors.md` | The AI acts, a person approves: proposed actions, connectors (simulated, MCP), what is left |
+| `14_skills_lifecycle.md` | Skills: draft, review, active, retired; personal or shared; who approves; screening; switch-off |
 | `11_alerts_llm_and_user.md` | Design of user-defined and model-assisted alerts for production (to decide) |
 | `09_product_readme.md` | Product README for shipping: install, configure, what is safe, production checklist |
 | `TODO.md` | What is left to do, to validate or to verify |
@@ -65,6 +66,7 @@ To run it: see `app/README.md`.
 | 34 | Alert follow-up (doc 05, section 3): the status of an alert is shared (new, seen, waiting for a reply, reply received, no reply, resolved, archived, plus snoozed and dismissed) with an owner; an alert can ask a question on Slack (simulated direct message, editable, no figures) and waits 3 days for the answer; the small model only suggests what to do with the answer, a person decides; alerts whose cause is gone are archived at once, resolved ones after 14 days |
 | 35 | Landing page at `/` (retro arcade look, pixel cat, three "players" = the three roles, six "levels" = main features). It replaces the old redirect to `/home`; a START button signs in as the demo person of that role. The pixel cat in the hero follows the pointer with its pupils, winks every 7 s and blinks every 11 s; a click turns it into a golden cat with an M (a nod to Mistral's chat, our own drawing) and back (CSS and a few lines of script, still when the user asks for less motion). The logo is a pixel-art cat's eye. No data on the page except three demo names |
 | 36 | The AI acts, a person approves (doc 13): an alert proposes actions (Slack question, CRM note, calendar event); each one runs through a connector tool only after a click, with the server re-checking the action, the role and the arguments; every decision is logged. Connectors share one shape (simulated or live, tools read or write); real tools plug in through `MCP_SERVERS` after the demo. Validated by Jean: Leadership validates rule changes, nothing runs without a click, steps 1 to 4 before the demo, learning after |
+| 37 | Skills life cycle and moderation (doc 14): a skill is draft, waiting for review, active or retired; a personal skill needs no review and runs for its owner only; a shared skill is approved first (by Leadership if Leadership may run it, otherwise by a staffing manager or Leadership), nobody approves their own except Leadership, a rejection needs a reason, editing a shared skill sends it back to draft; warnings help the reviewer; the owner, a reviewer or Leadership can switch a skill off; each step is logged |
 
 ## Open questions
 

@@ -6,6 +6,7 @@
 import { getIndex } from '@/db/repository';
 import { getSkill } from '@/db/store';
 import type { Viewer } from '@/domain/alerts/engine';
+import { canRun } from '@/domain/skills';
 import type { Role } from '@/domain/types';
 import { mistralModel, type ChatMessage, type ChatModel } from './mistral';
 import { runTool, toolsFor } from './tools';
@@ -56,8 +57,7 @@ function toolsAllowed(viewer: Viewer, skillId?: string) {
   if (!skillId) return roleTools;
   const skill = getSkill(skillId);
   if (!skill) throw new Error('Unknown skill');
-  if (skill.status !== 'published') throw new Error('This skill is not published.');
-  if (!skill.allowedRoles.includes(viewer.role)) throw new Error('Your role is not allowed to run this skill.');
+  if (!canRun(skill, viewer)) throw new Error('This skill is not active, or not open to you.');
   return roleTools.filter((t) => skill.allowedTools.includes(t.name));
 }
 

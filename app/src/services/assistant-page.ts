@@ -1,6 +1,7 @@
 /** What the chat panel needs for a given role: runnable skills and example questions. */
-import { listSkills } from '@/db/store';
+import type { Viewer } from '@/domain/alerts/engine';
 import type { Role } from '@/domain/types';
+import { runnableSkills } from './skills';
 
 const SUGGESTIONS: Record<Role, string[]> = {
   account_lead: ['Which of my deals have open roles?', 'Who is available for a senior RAG role in London?', 'Which of my contracts end soon?'],
@@ -8,10 +9,10 @@ const SUGGESTIONS: Record<Role, string[]> = {
   leadership: ['Give me this quarter in one page', 'Where are we below the staffing target?', 'What are the biggest risks right now?'],
 };
 
-/** Published skills allowed for the role, plus the role's example questions. */
-export function assistantPageData(role: Role) {
+/** Active skills the viewer may run, plus the role's example questions. */
+export function assistantPageData(viewer: Viewer) {
   return {
-    skills: listSkills().filter((s) => s.status === 'published' && s.allowedRoles.includes(role)).map((s) => ({ id: s.id, name: s.name })),
-    suggestions: SUGGESTIONS[role],
+    skills: runnableSkills(viewer).map((s) => ({ id: s.id, name: s.name })),
+    suggestions: SUGGESTIONS[viewer.role],
   };
 }

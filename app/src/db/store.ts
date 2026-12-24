@@ -7,6 +7,7 @@ import { db } from './client';
 import { invalidateSnapshot } from './repository';
 import type { RuleSetting } from '@/domain/alerts/engine';
 import type { Alert } from '@/domain/alerts/types';
+import type { SkillScope, SkillStatus } from '@/domain/skills';
 import type { AlertAsk, AlertCase, ArchiveReason, CaseStatus, ReplyProposal } from '@/domain/alerts/workflow';
 import { RULES } from '@/domain/alerts/rules';
 import type { EmbeddingKind } from '@/domain/semantic';
@@ -260,12 +261,14 @@ export interface StoredSkill {
   allowedRoles: Role[];
   owner: string;
   version: number;
-  status: 'draft' | 'published';
+  status: SkillStatus;
+  scope: SkillScope;
 }
 
+/** Skills saved before the review cycle have the status "published": they are active. */
 const toSkill = (r: Row): StoredSkill => ({
   id: r.id, name: r.name, description: r.description, instructions: r.instructions, allowedTools: JSON.parse(r.allowed_tools),
-  allowedRoles: JSON.parse(r.allowed_roles), owner: r.owner, version: r.version, status: r.status,
+  allowedRoles: JSON.parse(r.allowed_roles), owner: r.owner, version: r.version, status: r.status === 'published' ? 'active' : r.status, scope: r.scope ?? 'shared',
 });
 
 /** All LLM skills, system skills first, then by name. */
@@ -277,15 +280,46 @@ export function getSkill(id: string): StoredSkill | undefined {
   return row && toSkill(row);
 }
 
-/** Creates a skill, or updates an existing one by id (version +1, original owner kept), and writes an audit entry. */
-export function saveSkill(actor: string, skill: Omit<StoredSkill, 'id' | 'version' | 'owner'> & { id?: string }): StoredSkill {
+/**
+ * Creates a skill as a draft, or updates an existing one by id (version +1, original owner kept), and writes an audit entry.
+ * The status is not set here: it only moves through `setSkillStatus`, so a review cannot be skipped by saving.
+ * `status` is given only to put an edited skill back in the state the review rules ask for.
+ */
+export function saveSkill(actor: string, skill: Omit<StoredSkill, 'id' | 'version' | 'owner' | 'status'> & { id?: string; status?: SkillStatus }): StoredSkill {
   const existing = skill.id ? getSkill(skill.id) : undefined;
   const id = existing?.id ?? newId('skill');
   const version = existing ? existing.version + 1 : 1;
-  db().prepare('INSERT INTO llm_skills (id, name, description, instructions, allowed_tools, allowed_roles, owner, version, status) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, instructions = excluded.instructions, allowed_tools = excluded.allowed_tools, allowed_roles = excluded.allowed_roles, version = excluded.version, status = excluded.status')
-    .run(id, skill.name, skill.description, skill.instructions, JSON.stringify(skill.allowedTools), JSON.stringify(skill.allowedRoles), existing?.owner ?? actor, version, skill.status);
+  db().prepare('INSERT INTO llm_skills (id, name, description, instructions, allowed_tools, allowed_roles, owner, version, status, scope) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name, description = excluded.description, instructions = excluded.instructions, allowed_tools = excluded.allowed_tools, allowed_roles = excluded.allowed_roles, version = excluded.version, status = excluded.status, scope = excluded.scope')
+    .run(id, skill.name, skill.description, skill.instructions, JSON.stringify(skill.allowedTools), JSON.stringify(skill.allowedRoles), existing?.owner ?? actor, version, skill.status ?? existing?.status ?? 'draft', skill.scope);
   audit(actor, existing ? 'skill.update' : 'skill.create', id, { name: skill.name, version });
   return getSkill(id) as StoredSkill;
+}
+
+/** Moves a skill to another status and records why in its review history. The caller has checked the rights. */
+export function setSkillStatus(actor: string, today: string, skillId: string, status: SkillStatus, action: SkillReview['action'], note?: string): void {
+  const skill = getSkill(skillId) as StoredSkill;
+  db().prepare('UPDATE llm_skills SET status = ? WHERE id = ?').run(status, skillId);
+  db().prepare('INSERT INTO skill_reviews (id, skill_id, version, action, actor, note, at, on_day) VALUES (?,?,?,?,?,?,?,?)')
+    .run(newId('rev'), skillId, skill.version, action, actor, note ?? null, now(), today);
+  audit(actor, `skill.${action}`, skillId, { version: skill.version, note });
+}
+
+export interface SkillReview {
+  id: string;
+  skillId: string;
+  version: number;
+  action: 'submitted' | 'activated' | 'approved' | 'rejected' | 'retired';
+  actor: string;
+  note?: string;
+  /** Day in the app's calendar. */
+  onDay: string;
+}
+
+/** The review history of every skill, oldest first. */
+export function listSkillReviews(): SkillReview[] {
+  return (db().prepare('SELECT * FROM skill_reviews ORDER BY at, rowid').all() as Row[]).map((r) => ({
+    id: r.id, skillId: r.skill_id, version: r.version, action: r.action, actor: r.actor, note: r.note ?? undefined, onDay: r.on_day,
+  }));
 }
 
 // ---------- staffing plans and proposed changes ----------

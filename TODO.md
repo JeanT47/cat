@@ -9,6 +9,12 @@ Last updated: 2026-12-22. Items marked **to validate** need Jean's go before any
 - [ ] Test the functions; review how the **match score** grading was done (`domain/match.ts`)
 - [ ] Review the codebase together
 
+## Skills life cycle: built (2026-12-24)
+
+- [x] Draft / review / active / retired, personal or shared, reviewer by audience, warnings, switch-off, history (doc 14)
+- [ ] Skills learnt from repeated sequences (after the demo), usage count per skill
+- [ ] Step 3 (agent that investigates and proposes actions) needs the real Mistral key and test cases
+
 ## Alerts: Leadership rework: built (2026-12-23)
 
 - [x] Leadership sees aggregated alerts only; person-level rules removed for Leadership; new rules open-roles-impact, bench-cost, revenue-forecast; Clients page as the lowest level

@@ -11,7 +11,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const viewer = await getViewer();
   const params = flatten(await searchParams);
   const briefing = buildBriefing(viewer);
-  const { skills, suggestions } = assistantPageData(viewer.role);
+  const { skills, suggestions } = assistantPageData(viewer);
   return (
     <>
       <PageTitle title="Cat's-Eye" sub="Your staffing assistant: it shows what matters, answers questions and prepares actions for you to confirm." />

@@ -73,7 +73,8 @@ CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, 
 CREATE TABLE llm_skills (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL, instructions TEXT NOT NULL,
   allowed_tools TEXT NOT NULL, allowed_roles TEXT NOT NULL, owner TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1,
-  status TEXT NOT NULL DEFAULT 'draft'
+  status TEXT NOT NULL DEFAULT 'draft',
+  scope TEXT NOT NULL DEFAULT 'shared'
 );
 
 CREATE TABLE proposed_changes (

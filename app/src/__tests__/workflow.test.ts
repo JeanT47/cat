@@ -404,3 +404,57 @@ describe('alert follow-up', () => {
     expect(alertsFor(manager).find((a) => a.key === active.key)?.stage).toBe('new');
   });
 });
+
+describe('skills: draft, review, run, switch off', () => {
+  const leadership = { userId: 'lead1', role: 'leadership' as const };
+  const input = { name: 'Late roles', description: 'Roles that are late', instructions: 'List the open roles that are late for my clients.', allowedTools: ['search'], allowedRoles: ['account_lead' as const], scope: 'shared' as const };
+
+  it('a shared skill waits for a manager, cannot run before, then runs for the roles it names', async () => {
+    const skills = await import('@/services/skills');
+    const saved = skills.saveDraft(lead, input);
+    expect(saved.status).toBe('draft');
+    expect(() => skills.review(manager, saved.id, 'approve')).toThrow(); // a draft is not waiting for review
+    expect(skills.submit(lead, saved.id).status).toBe('proposed');
+    expect(skills.runnableSkills(lead).some((s) => s.id === saved.id)).toBe(false);
+    expect(() => skills.review(lead, saved.id, 'approve')).toThrow(); // no self-approval
+    expect(() => skills.review(manager, saved.id, 'reject')).toThrow(); // a rejection needs a reason
+    expect(skills.review(manager, saved.id, 'approve').status).toBe('active');
+    expect(skills.runnableSkills(lead).some((s) => s.id === saved.id)).toBe(true);
+    expect(skills.skillCardsFor(lead).find((s) => s.id === saved.id)?.history.map((h) => h.action)).toEqual(['submitted', 'approved']);
+  });
+
+  it('a rejected skill goes back to draft with the reason; editing an approved shared skill sends it back to review', async () => {
+    const skills = await import('@/services/skills');
+    const saved = skills.saveDraft(lead, { ...input, name: 'Rejected one' });
+    skills.submit(lead, saved.id);
+    expect(skills.review(manager, saved.id, 'reject', 'Too wide').status).toBe('draft');
+    skills.submit(lead, saved.id);
+    skills.review(leadership, saved.id, 'approve');
+    const changed = skills.saveDraft(lead, { ...input, id: saved.id, name: 'Rejected one', instructions: 'Something else, still harmless.' });
+    expect(changed.status).toBe('draft');
+    expect(skills.runnableSkills(lead).some((s) => s.id === saved.id)).toBe(false);
+  });
+
+  it('a personal skill needs no review and runs for its owner only; its tools cannot go beyond the owner role', async () => {
+    const skills = await import('@/services/skills');
+    const mine = skills.saveDraft(lead, { ...input, name: 'Mine', scope: 'personal' });
+    expect(skills.submit(lead, mine.id).status).toBe('active');
+    expect(skills.runnableSkills(lead).some((s) => s.id === mine.id)).toBe(true);
+    expect(skills.runnableSkills(manager).some((s) => s.id === mine.id)).toBe(false);
+    expect(skills.saveDraft(lead, { ...input, id: mine.id, name: 'Mine', scope: 'personal' }).status).toBe('active'); // a personal change keeps running
+    expect(() => skills.saveDraft(lead, { ...input, name: 'Too much', allowedTools: ['no_such_tool'] })).toThrow();
+    expect(() => skills.saveDraft(manager, { ...input, id: mine.id })).toThrow(); // not the owner
+  });
+
+  it('Leadership can switch off a skill; the assistant then refuses it', async () => {
+    const skills = await import('@/services/skills');
+    const { ask } = await import('@/llm/assistant');
+    const saved = skills.saveDraft(lead, { ...input, name: 'To switch off' });
+    skills.submit(lead, saved.id);
+    skills.review(manager, saved.id, 'approve');
+    expect(() => skills.retire({ userId: 'al02', role: 'account_lead' }, saved.id)).toThrow();
+    expect(skills.retire(leadership, saved.id, 'Not needed').status).toBe('retired');
+    const model: ChatModel = { complete: async () => ({ content: 'ok', toolCalls: [] }) };
+    await expect(ask(lead, [{ role: 'user', content: 'hi' }], saved.id, model)).rejects.toThrow(/not active/);
+  });
+});

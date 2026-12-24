@@ -14,7 +14,7 @@ export default async function ClientsPage() {
   const ix = getIndex();
   const links = makeLinker(ix, viewer);
   const view = buildClientsView(viewer);
-  const { skills, suggestions } = assistantPageData(viewer.role);
+  const { skills, suggestions } = assistantPageData(viewer);
   const signedCount = view.clients.reduce((n, c) => n + c.signed.length, 0);
   const pipelineCount = view.clients.reduce((n, c) => n + c.pipeline.length, 0);
   const openRoles = view.clients.reduce((n, c) => n + c.openRoles, 0);

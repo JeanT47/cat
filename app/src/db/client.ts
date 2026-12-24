@@ -40,7 +40,23 @@ CREATE TABLE IF NOT EXISTS action_log (
   args TEXT NOT NULL, summary TEXT NOT NULL, decided_by TEXT NOT NULL, decided_at TEXT NOT NULL, decided_on TEXT NOT NULL,
   status TEXT NOT NULL, result TEXT, error TEXT
 );
-CREATE INDEX IF NOT EXISTS action_log_key ON action_log (alert_key);`;
+CREATE INDEX IF NOT EXISTS action_log_key ON action_log (alert_key);
+
+-- What happened to a skill: submitted, approved, rejected, retired. The history a reviewer and the owner can read.
+CREATE TABLE IF NOT EXISTS skill_reviews (
+  id TEXT PRIMARY KEY, skill_id TEXT NOT NULL, version INTEGER NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL,
+  note TEXT, at TEXT NOT NULL, on_day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS skill_reviews_skill ON skill_reviews (skill_id);`;
+
+/**
+ * Columns added after the first release. SQLite cannot add a column "if missing", so the table is read first.
+ * Old skills keep working: the status "published" is read as "active" (see `db/store.ts`).
+ */
+function addMissingColumns(conn: Database.Database): void {
+  const columns = (conn.prepare('PRAGMA table_info(llm_skills)').all() as { name: string }[]).map((c) => c.name);
+  if (columns.length && !columns.includes('scope')) conn.exec("ALTER TABLE llm_skills ADD COLUMN scope TEXT NOT NULL DEFAULT 'shared'");
+}
 
 let connection: Database.Database | null = null;
 
@@ -52,6 +68,7 @@ export function db(): Database.Database {
     connection.pragma('journal_mode = WAL');
     connection.pragma('foreign_keys = ON');
     connection.exec(ADDED_TABLES);
+    addMissingColumns(connection);
   }
   return connection;
 }
