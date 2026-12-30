@@ -598,3 +598,54 @@ describe('shared staffing proposals', () => {
     expect(card.can.decide).toBe(true);
   });
 });
+
+describe('matching cards', () => {
+  async function aDeck() {
+    const { dealsToMatch, deckFor } = await import('@/services/matching');
+    for (const d of dealsToMatch(manager)) {
+      const deck = deckFor(manager, d.id);
+      if (deck.roles.some((r) => r.candidates.length > 0)) return deck;
+    }
+    throw new Error('No deck to test with');
+  }
+
+  it('is for people who staff, and a card shows no cost, rate or deal value', async () => {
+    const { dealsToMatch } = await import('@/services/matching');
+    expect(() => dealsToMatch(lead)).toThrow(/staffing manager/);
+    const deck = await aDeck();
+    expect(JSON.stringify(deck)).not.toMatch(/dailyCost|dailyRate|valueUsd/);
+    const people = new Set(deck.roles.flatMap((r) => r.candidates.map((c) => c.personId)));
+    const { getIndex } = await import('@/db/repository');
+    for (const id of people) expect(getIndex().person.get(id)?.locationId).toBe(manager.locationId);
+  });
+
+  it('keeps each answer with its reason, refuses a card that is not in the deck, and never changes staffing', async () => {
+    const { recordAnswer } = await import('@/services/matching');
+    const { listMatchDecisions } = await import('@/db/store');
+    const { getIndex } = await import('@/db/repository');
+    const deck = await aDeck();
+    const role = deck.roles.find((r) => r.candidates.length > 0)!;
+    const card = role.candidates[0];
+    const before = getIndex().snapshot.assignments.length;
+    recordAnswer(manager, { dealId: deck.dealId, roleId: role.roleId, personId: card.personId, decision: 'no_go', reason: 'skill' });
+    const kept = listMatchDecisions()[0];
+    expect(kept).toMatchObject({ roleId: role.roleId, personId: card.personId, decision: 'no_go', reason: 'skill', score: card.score });
+    expect(() => recordAnswer(manager, { dealId: deck.dealId, roleId: role.roleId, personId: 'nobody', decision: 'go' })).toThrow(/not in the deck/);
+    expect(() => recordAnswer(manager, { dealId: deck.dealId, roleId: role.roleId, personId: card.personId, decision: 'no_go', reason: 'because' })).toThrow(/reason/);
+    expect(getIndex().snapshot.assignments.length).toBe(before);
+  });
+
+  it('the Go answers become a draft plan with its proposal; a person or role used twice is refused', async () => {
+    const { planFromPicks } = await import('@/services/matching');
+    const { cardOf } = await import('@/services/proposals');
+    const deck = await aDeck();
+    const role = deck.roles.find((r) => r.candidates.length > 0)!;
+    const pick = { roleId: role.roleId, personId: role.candidates[0].personId };
+    expect(() => planFromPicks(manager, deck.dealId, [])).toThrow();
+    expect(() => planFromPicks(manager, deck.dealId, [pick, pick])).toThrow(/twice/);
+    const card = cardOf(manager, planFromPicks(manager, deck.dealId, [pick]));
+    expect(card.status).toBe('draft');
+    expect(card.lines).toHaveLength(1);
+    expect(card.can.apply).toBe(true);
+  });
+});

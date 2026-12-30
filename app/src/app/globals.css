@@ -263,3 +263,19 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
 .plan-stat.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); }
 @media (max-width: 860px) { .plan-stats { display: grid; grid-template-columns: 1fr 1fr; } .plan-scroll { max-height: calc(100vh - 200px); } }
 .plan-stat { min-height: 38px; }
+
+/* ---- matching cards ---- */
+.swipe { max-width: 920px; }
+.swipe-card { display: grid; grid-template-columns: 1fr 1.4fr; gap: 0; background: #fff; border: 1px solid var(--line, #eadfd5); border-radius: 14px; margin: 8px 0; touch-action: pan-y; user-select: none; cursor: grab; overflow: hidden; }
+.swipe-card.go { box-shadow: 0 0 0 3px var(--ok); }
+.swipe-card.nogo { box-shadow: 0 0 0 3px var(--bad); }
+.swipe-side { padding: 16px 18px; }
+.swipe-side:first-child { background: var(--brand-soft); }
+.swipe-side h3 { margin: 4px 0; font-size: 20px; text-transform: none; letter-spacing: normal; color: var(--ink, #1e1511); }
+.swipe-score { font-size: 34px; font-weight: 800; color: var(--brand); line-height: 1; }
+.swipe-parts { display: grid; gap: 3px; }
+.swipe-parts > div { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; }
+.swipe-parts .bar { height: 6px; background: #eee5da; border-radius: 3px; overflow: hidden; display: block; }
+.swipe-parts .bar i { display: block; height: 100%; background: var(--brand); }
+.swipe-buttons { justify-content: space-between; margin-top: 10px; }
+@media (max-width: 700px) { .swipe-card { grid-template-columns: 1fr; } }

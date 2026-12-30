@@ -23,6 +23,7 @@ To run it: see `app/README.md`.
 | `13_actions_and_connectors.md` | The AI acts, a person approves: proposed actions, connectors (simulated, MCP), what is left |
 | `14_skills_lifecycle.md` | Skills: draft, review, active, retired; personal or shared; who approves; screening; switch-off |
 | `15_shared_proposals.md` | Staffing proposals from the chat: apply after a confirmation, or share and validate together |
+| `16_matching_cards.md` | Matching cards: Go / No go on one candidate at a time, kept as memory |
 | `11_alerts_llm_and_user.md` | Design of user-defined and model-assisted alerts for production (to decide) |
 | `09_product_readme.md` | Product README for shipping: install, configure, what is safe, production checklist |
 | `TODO.md` | What is left to do, to validate or to verify |
@@ -69,6 +70,7 @@ To run it: see `app/README.md`.
 | 36 | The AI acts, a person approves (doc 13): an alert proposes actions (Slack question, CRM note, calendar event); each one runs through a connector tool only after a click, with the server re-checking the action, the role and the arguments; every decision is logged. Connectors share one shape (simulated or live, tools read or write); real tools plug in through `MCP_SERVERS` after the demo. Validated by Jean: Leadership validates rule changes, nothing runs without a click, steps 1 to 4 before the demo, learning after |
 | 37 | Skills life cycle and moderation (doc 14): a skill is draft, waiting for review, active or retired; a personal skill needs no review and runs for its owner only; a shared skill is approved first (by Leadership if Leadership may run it, otherwise by a staffing manager or Leadership), nobody approves their own except Leadership, a rejection needs a reason, editing a shared skill sends it back to draft; warnings help the reviewer; the owner, a reviewer or Leadership can switch a skill off; each step is logged |
 | 38 | Staffing proposals from the chat (doc 15): the assistant's staffing plan comes back as a card with Apply and Share for validation. Apply asks for a confirmation that shows what goes out (Slack to each person, email to the account lead), re-checks every line, then assigns and logs. Share asks chosen colleagues (managers, Leadership, the deal's account lead) who all must approve on a Validations page; one refusal needs a reason and stops it; only the creator applies. Cards are filtered by the viewer's rights |
+| 39 | Matching cards (doc 16): a Tinder-like page where a manager answers Go or No go on one candidate for one open role at a time (swipe, arrow keys or buttons). A No go asks why and is only hidden for the session; every answer and reason is kept in `match_decisions` as the future memory for learning. Go answers become a draft plan and proposal (Apply or Share); a swipe never changes staffing. Cards show no cost, rate or deal value |
 
 ## Open questions
 

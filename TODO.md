@@ -9,6 +9,12 @@ Last updated: 2026-12-22. Items marked **to validate** need Jean's go before any
 - [ ] Test the functions; review how the **match score** grading was done (`domain/match.ts`)
 - [ ] Review the codebase together
 
+## Matching cards: built (2026-12-30)
+
+- [x] Go / No go cards per deal, why on a No go, answers kept, plan and proposal from the Go answers (doc 16)
+- [ ] Try it with Jean: card wording, order of the candidates, reasons list
+- [ ] A page that reads the answers (most frequent reasons); then rule suggestions validated by Leadership
+
 ## Staffing proposals from the chat: built (2026-12-30)
 
 - [x] Card under the chat answer, Apply with a confirmation that shows what goes out, Share for validation, Validations page (doc 15)

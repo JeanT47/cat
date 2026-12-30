@@ -20,6 +20,7 @@ const WORK: NavItem[] = [
   { href: '/deals', label: 'Deals & pipeline' },
   { href: '/people', label: 'People' },
   { href: '/requests', label: 'Staffing requests' },
+  { href: '/matching', label: 'Matching' },
   { href: '/validations', label: 'Validations' },
   { href: '/ingest', label: 'Inbox (emails, meetings)' },
   { href: '/outbox', label: 'Outbox' },
@@ -43,7 +44,7 @@ const MENU: Record<Role, NavItem[]> = {
   account_lead: [
     HOME_ITEM,
     { href: '/clients', label: 'My clients', section: 'Dashboards' },
-    ...WORK.map((item) => (item.href === '/deals' ? { ...item, label: 'My deals' } : item)),
+    ...WORK.filter((item) => item.href !== '/matching').map((item) => (item.href === '/deals' ? { ...item, label: 'My deals' } : item)),
   ],
 };
 

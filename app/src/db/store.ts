@@ -613,3 +613,34 @@ export function addProposalComment(actor: string, today: string, proposalId: str
   db().prepare('INSERT INTO proposal_comments VALUES (?,?,?,?,?,?)').run(newId('pc'), proposalId, actor, text, now(), today);
   audit(actor, 'proposal.comment', proposalId, {});
 }
+
+
+// ---------- matching cards: go / no go answers ----------
+
+export interface MatchDecision {
+  id: string;
+  dealId: string;
+  roleId: string;
+  personId: string;
+  decision: 'go' | 'no_go';
+  reason?: string;
+  score?: number;
+  decidedBy: string;
+  decidedOn: string;
+}
+
+/** Keeps one go / no go answer (with the reason of a no go and the score the card showed). */
+export function saveMatchDecision(actor: string, today: string, input: Omit<MatchDecision, 'id' | 'decidedBy' | 'decidedOn'>): void {
+  const id = newId('md');
+  db().prepare('INSERT INTO match_decisions VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .run(id, input.dealId, input.roleId, input.personId, input.decision, input.reason ?? null, input.score ?? null, actor, now(), today);
+  audit(actor, `match.${input.decision}`, input.roleId, { personId: input.personId, reason: input.reason });
+}
+
+/** All answers, newest first (the memory later used to suggest rule changes). */
+export function listMatchDecisions(): MatchDecision[] {
+  return (db().prepare('SELECT * FROM match_decisions ORDER BY decided_at DESC, rowid DESC').all() as Row[]).map((r) => ({
+    id: r.id, dealId: r.deal_id, roleId: r.role_id, personId: r.person_id, decision: r.decision, reason: r.reason ?? undefined,
+    score: r.score ?? undefined, decidedBy: r.decided_by, decidedOn: r.decided_on,
+  }));
+}

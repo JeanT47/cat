@@ -26,6 +26,14 @@ CREATE TABLE IF NOT EXISTS proposal_comments (
 );
 CREATE INDEX IF NOT EXISTS proposal_comments_by_proposal ON proposal_comments (proposal_id);
 
+-- Go / no go answers given on the matching cards (doc 16). A no go is only hidden for the session; the answer and its reason are kept,
+-- so the tool can later suggest changes to its rules (a person decides). decision: go | no_go.
+CREATE TABLE IF NOT EXISTS match_decisions (
+  id TEXT PRIMARY KEY, deal_id TEXT NOT NULL, role_id TEXT NOT NULL, person_id TEXT NOT NULL, decision TEXT NOT NULL,
+  reason TEXT, score INTEGER, decided_by TEXT NOT NULL, decided_at TEXT NOT NULL, decided_on TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS match_decisions_by_role ON match_decisions (role_id);
+
 CREATE TABLE IF NOT EXISTS embeddings (
   kind TEXT NOT NULL, item_id TEXT NOT NULL, model TEXT NOT NULL, text_hash TEXT NOT NULL, vector BLOB NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (kind, item_id)
