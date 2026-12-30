@@ -116,14 +116,14 @@ export function invalidateVectors(): void {
 
 /**
  * Brings the index up to date: sends the model only the items that are new or whose text changed, saves their vectors,
- * and removes the vectors of items that disappeared. Writes one audit entry with the counts and the tokens billed.
+ * and removes the vectors of items that disappeared. `onlyKinds` limits what is sent (for example only the profiles). Writes one audit entry with the counts and the tokens billed.
  */
-export async function syncEmbeddings(actor: string, embedder: Embedder = mistralEmbedder(), ix: Index = getIndex()): Promise<SyncResult> {
+export async function syncEmbeddings(actor: string, embedder: Embedder = mistralEmbedder(), ix: Index = getIndex(), onlyKinds?: EmbeddingKind[]): Promise<SyncResult> {
   const items = embeddingItems(ix);
   const stored = new Map(loadVectorHeads().map((v) => [`${v.kind}:${v.itemId}`, v]));
   const wanted = new Set(items.map((i) => `${i.kind}:${i.itemId}`));
 
-  const changed = items.filter((i) => { const v = stored.get(`${i.kind}:${i.itemId}`); return v?.textHash !== hashOf(i.text) || v.model !== embedder.model; });
+  const changed = items.filter((i) => (!onlyKinds || onlyKinds.includes(i.kind))).filter((i) => { const v = stored.get(`${i.kind}:${i.itemId}`); return v?.textHash !== hashOf(i.text) || v.model !== embedder.model; });
   const { vectors, tokens } = changed.length ? await embedder.embed(changed.map((i) => i.text)) : { vectors: [], tokens: 0 };
   const rows: StoredVector[] = changed.map((i, n) => ({ kind: i.kind, itemId: i.itemId, model: embedder.model, textHash: hashOf(i.text), vector: vectors[n] }));
   saveVectors(rows);

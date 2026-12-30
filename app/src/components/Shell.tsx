@@ -8,6 +8,7 @@ import type { Role } from '@/domain/types';
 import { NavLink } from './NavLink';
 import { TabBar } from './TabBar';
 import { StackedTables } from './StackedTables';
+import { waitingForCount } from '@/services/proposals';
 
 interface NavItem {
   href: string;
@@ -21,6 +22,8 @@ const WORK: NavItem[] = [
   { href: '/deals', label: 'Deals & pipeline' },
   { href: '/people', label: 'People' },
   { href: '/requests', label: 'Staffing requests' },
+  { href: '/matching', label: 'Matching' },
+  { href: '/validations', label: 'Validations' },
   { href: '/ingest', label: 'Inbox (emails, meetings)' },
   { href: '/outbox', label: 'Outbox' },
   { href: '/slack', label: 'Slack' },
@@ -43,7 +46,7 @@ const MENU: Record<Role, NavItem[]> = {
   account_lead: [
     HOME_ITEM,
     { href: '/clients', label: 'My clients', section: 'Dashboards' },
-    ...WORK.map((item) => (item.href === '/deals' ? { ...item, label: 'My deals' } : item)),
+    ...WORK.filter((item) => item.href !== '/matching').map((item) => (item.href === '/deals' ? { ...item, label: 'My deals' } : item)),
   ],
 };
 
@@ -54,7 +57,8 @@ export function Shell({ viewer, children }: { viewer: CurrentUser; children: Rea
     id: u.id,
     label: `${u.name}, ${ROLE_LABEL[u.role]}${u.locationId ? ` (${ix.location.get(u.locationId)?.name})` : ''}`,
   }));
-  const menu = MENU[viewer.role];
+  const waiting = waitingForCount(viewer);
+  const menu = MENU[viewer.role].map((item) => (item.href === '/validations' && waiting > 0 ? { ...item, label: `Validations (${waiting})` } : item));
   const links = menu.map((item) => (
     <div key={item.href}>
       {item.section && <div className="section">{item.section}</div>}
