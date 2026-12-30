@@ -1,4 +1,4 @@
-/** Page frame: sidebar menu of the current role, top bar with persona switcher and alert bell. */
+/** Page frame: sidebar menu of the current role (bottom tab bar on phones), top bar with persona switcher and alert bell. */
 import Link from 'next/link';
 import { PersonaSwitcher } from './PersonaSwitcher';
 import { getIndex } from '@/db/repository';

@@ -71,7 +71,7 @@ export function ChatPanel({ skills, suggestions, initialQuestion, incoming, conf
   }, [incoming]);
 
   // Keep the newest message in view.
-  useEffect(() => { logEnd.current?.scrollIntoView({ block: 'end' }); }, [turns, busy]);
+  useEffect(() => { if (turns.length > 0 || busy) logEnd.current?.scrollIntoView({ block: 'end' }); }, [turns, busy]);
 
   // Escape leaves the full screen.
   useEffect(() => {

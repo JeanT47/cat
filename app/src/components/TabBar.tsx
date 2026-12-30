@@ -26,7 +26,7 @@ export function TabBar({ children }: { children: React.ReactNode }) {
     <>
       {open && <div className="sheet-backdrop" onClick={() => setOpen(false)} />}
       {open && (
-        <nav id="menu-sheet" className="nav sheet" aria-label="All pages">{children}</nav>
+        <nav id="menu-sheet" className="nav sheet" aria-label="All pages" onClick={() => setOpen(false)}>{children}</nav>
       )}
       <nav className="tabbar" aria-label="Main pages">
         {TABS.map((t) => (
