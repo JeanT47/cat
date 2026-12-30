@@ -286,3 +286,43 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
   table.stack td::before { content: attr(data-label); float: left; width: 38%; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; color: var(--muted); }
   table.stack td[data-label='']::before { display: none; }
 }
+
+/* ---- phone: iOS-like finish (large touch targets, soft surfaces, translucent bar) ---- */
+@media (max-width: 860px) {
+  body { font-size: 15px; background: #f4f2f0; -webkit-tap-highlight-color: transparent; -webkit-font-smoothing: antialiased; }
+  .shell { --bg: #f4f2f0; }
+  h1 { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; }
+  h2 { font-size: 17px; letter-spacing: -0.01em; }
+
+  .sidebar { background: rgba(29, 22, 18, 0.82); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
+  .menu-toggle { border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); font-weight: 600; min-height: 44px; }
+  .nav.open a { background: rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 14px 12px; }
+  .nav.open a.active { background: var(--brand); }
+
+  .card { border: 0; border-radius: 18px; padding: 16px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05); }
+  .card.sev-critical { border-left: 4px solid var(--bad); }
+  .card.sev-warning { border-left: 4px solid #d6a400; }
+  .card.sev-info { border-left: 4px solid var(--info); }
+
+  .btn, .btn.small, .chip, .plan .btn.small, .plan .chip { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 999px; font-weight: 600; font-size: 15px; transition: transform .12s ease, opacity .12s ease; touch-action: manipulation; }
+  .btn { padding: 0 20px; border: 0; background: #e9e6e3; color: var(--text); }
+  .btn.small, .plan .btn.small { padding: 0 16px; font-size: 14px; }
+  .btn.primary { background: var(--brand); color: #fff; }
+  .chip, .plan .chip { min-height: 38px; padding: 0 16px; font-size: 14px; border: 0; background: #e9e6e3; }
+  .chip.on, .plan .chip.on { background: var(--brand); color: #fff; }
+  .chip.filter::after { content: '\00a0×'; color: inherit; }
+  .bell { display: inline-flex; align-items: center; min-height: 44px; border: 0; }
+  .btn:active, .chip:active, .bell:active, .menu-toggle:active, .plan-stat:active { transform: scale(0.96); opacity: 0.75; }
+  .btn:disabled { opacity: 0.4; transform: none; }
+
+  .tabs { background: #e9e6e3; border: 0; border-radius: 12px; padding: 3px; gap: 2px; }
+  .tabs a { flex: 1; display: inline-flex; align-items: center; justify-content: center; min-height: 38px; border-radius: 10px; font-weight: 600; }
+  .tabs a.active { background: #fff; color: var(--text); border: 0; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); }
+
+  input:not([type='checkbox']), select, textarea { min-height: 44px; border: 0; border-radius: 12px; padding: 8px 12px; background: #e9e6e3; }
+  .card input:not([type='checkbox']), .card select, .card textarea { background: #f1efed; }
+  .plan-stat { border: 0; border-radius: 14px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); }
+}
+@media (max-width: 860px) and (prefers-reduced-motion: reduce) {
+  .btn, .chip { transition: none; }
+}
