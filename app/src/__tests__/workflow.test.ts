@@ -111,7 +111,7 @@ describe('home briefing and assistant tools', () => {
     const before = ix.snapshot.assignments.length;
     expect((runTool('prepare_staffing_plan', { dealId: deal.id }, lead) as { error: string }).error).toMatch(/not allowed/);
     const result = runTool('prepare_staffing_plan', { dealId: deal.id }, { userId: 'lead1', role: 'leadership' }) as { link: string };
-    expect(result.link).toMatch(/^\/plans\//);
+    expect(result.link).toMatch(/^\/validations\//);
     expect(getIndex().snapshot.assignments.length).toBe(before);
   });
 });
@@ -456,5 +456,145 @@ describe('skills: draft, review, run, switch off', () => {
     expect(skills.retire(leadership, saved.id, 'Not needed').status).toBe('retired');
     const model: ChatModel = { complete: async () => ({ content: 'ok', toolCalls: [] }) };
     await expect(ask(lead, [{ role: 'user', content: 'hi' }], saved.id, model)).rejects.toThrow(/not active/);
+  });
+});
+
+describe('assistant loop limit', () => {
+  it('on the last round the model gets no tools and must answer with what it found', async () => {
+    const { ask } = await import('@/llm/assistant');
+    const seen: number[] = [];
+    const greedy: ChatModel = {
+      complete: async (_messages, tools) => {
+        seen.push(tools.length);
+        return tools.length ? { content: '', toolCalls: [{ id: `c${seen.length}`, name: 'get_alerts', arguments: {} }] } : { content: 'Here is what I found.', toolCalls: [] };
+      },
+    };
+    const reply = await ask({ userId: 'lead1', role: 'leadership' }, [{ role: 'user', content: 'Help me with an alert' }], undefined, greedy);
+    expect(reply.text).toBe('Here is what I found.');
+    expect(seen[seen.length - 1]).toBe(0);
+    expect(reply.trace.length).toBeGreaterThan(0);
+  });
+});
+
+describe('shared staffing proposals', () => {
+  const used = new Set<string>();
+
+  /** A proposal of the viewer's own on a signed deal that still has people to place (each test takes a different deal). */
+  async function newProposal(viewer: { userId: string; role: 'staffing_manager' | 'leadership'; locationId?: string }) {
+    const { getIndex } = await import('@/db/repository');
+    const { createPlan } = await import('@/services/plans');
+    const { createForPlan } = await import('@/services/proposals');
+    const { isSigned } = await import('@/domain/revenue');
+    for (const deal of getIndex().snapshot.deals.filter((d) => isSigned(d) && !used.has(d.id))) {
+      const plan = createPlan(viewer, deal.id);
+      if (!plan.plan.some((l) => l.personId)) continue;
+      used.add(deal.id);
+      return { proposal: createForPlan(viewer, plan.id), deal, plan };
+    }
+    throw new Error('No deal to test with');
+  }
+
+  const otherManager = () => import('@/db/repository').then(({ getIndex }) => {
+    const u = getIndex().snapshot.users.find((x) => x.role === 'staffing_manager' && x.id !== manager.userId)!;
+    return { userId: u.id, role: 'staffing_manager' as const, locationId: u.locationId };
+  });
+
+  it('the assistant tool makes one proposal per plan and the manager applies it at once: staffing changes and the information goes out', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { apply, cardOf, createForPlan } = await import('@/services/proposals');
+    const { listSlack } = await import('@/db/store');
+    const { proposal, plan } = await newProposal(manager);
+    expect(createForPlan(manager, plan.id).id).toBe(proposal.id);
+    const card = cardOf(manager, proposal.id);
+    expect(card.status).toBe('draft');
+    expect(card.can.apply).toBe(true);
+    expect(card.info.email?.subject).toContain('Staffing confirmed');
+
+    const placed = plan.plan.filter((l) => l.personId);
+    const slackBefore = new Set(listSlack().map((m) => m.id));
+    const result = await apply(manager, proposal.id, true);
+    expect(result.assigned).toBe(placed.length);
+    expect(cardOf(manager, proposal.id).status).toBe('applied');
+    for (const l of placed) expect((getIndex().assignmentsByRole.get(l.roleId) ?? []).some((a) => a.personId === l.personId)).toBe(true);
+    const sent = listSlack().filter((m) => !slackBefore.has(m.id) && m.channel.startsWith('@'));
+    expect(sent).toHaveLength(placed.length);
+    expect(sent.every((m) => m.status === 'simulated')).toBe(true);
+    await expect(apply(manager, proposal.id, true)).rejects.toThrow(/cannot be applied/);
+  });
+
+  it('shared: everybody invited must approve before the creator can apply; strangers cannot even open it', async () => {
+    const { apply, cardOf, decide, share } = await import('@/services/proposals');
+    const { proposal } = await newProposal(manager);
+    const colleague = await otherManager();
+    share(manager, proposal.id, [colleague.userId], 'Can you check the Singapore people?');
+    expect(cardOf(manager, proposal.id).status).toBe('shared');
+    expect(cardOf(manager, proposal.id).can.apply).toBe(false);
+    await expect(apply(manager, proposal.id, false)).rejects.toThrow();
+    expect(cardOf(colleague, proposal.id).can.decide).toBe(true);
+    expect(cardOf(colleague, proposal.id).comments[0].text).toContain('Singapore');
+    expect(() => cardOf(lead, proposal.id)).toThrow(/Unknown proposal/);
+    expect(() => decide(manager, proposal.id, 'approve')).toThrow(); // the creator is not a reviewer
+    decide(colleague, proposal.id, 'approve');
+    expect(cardOf(manager, proposal.id).status).toBe('approved');
+    expect((await apply(manager, proposal.id, false)).assigned).toBeGreaterThan(0);
+  });
+
+  it('one refusal stops it, needs a reason, and the creator can share again', async () => {
+    const { cardOf, decide, share } = await import('@/services/proposals');
+    const { proposal } = await newProposal(manager);
+    const colleague = await otherManager();
+    share(manager, proposal.id, [colleague.userId]);
+    expect(() => decide(colleague, proposal.id, 'reject')).toThrow(/why/);
+    decide(colleague, proposal.id, 'reject', 'This person is booked next month');
+    expect(cardOf(manager, proposal.id).status).toBe('rejected');
+    expect(cardOf(manager, proposal.id).reviews[0].comment).toContain('booked');
+    share(manager, proposal.id, [colleague.userId]);
+    expect(cardOf(manager, proposal.id).status).toBe('shared');
+    expect(cardOf(manager, proposal.id).reviews[0].decision).toBe('pending');
+  });
+
+  it('only managers, Leadership and the deal account lead can be invited', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { cardOf, share } = await import('@/services/proposals');
+    const { proposal, deal } = await newProposal(manager);
+    const leads = getIndex().snapshot.users.filter((u) => u.role === 'account_lead');
+    const stranger = leads.find((u) => u.id !== deal.accountLeadId)!;
+    expect(() => share(manager, proposal.id, [stranger.id])).toThrow(/cannot be asked/);
+    expect(() => share(manager, proposal.id, [])).toThrow();
+    const invitees = cardOf(manager, proposal.id).invitees.map((i) => i.id);
+    expect(invitees).toContain(deal.accountLeadId);
+    expect(invitees).not.toContain(stranger.id);
+    expect(invitees).not.toContain(manager.userId);
+  });
+
+  it('nothing changes when one line can no longer be applied, and the reason says so', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { applyAssignment } = await import('@/db/store');
+    const { apply, cardOf } = await import('@/services/proposals');
+    const { proposal, plan } = await newProposal(manager);
+    const lines = plan.plan.filter((l) => l.personId);
+    const taken = lines[lines.length - 1];
+    const role = getIndex().role.get(taken.roleId)!;
+    const deal = getIndex().deal.get(role.dealId)!;
+    const outsider = getIndex().snapshot.people.find((p) => p.id !== taken.personId && !lines.some((l) => l.personId === p.id))!;
+    applyAssignment('test', { personId: outsider.id, dealRoleId: role.id, start: deal.start, end: deal.end, allocationPct: 10 });
+    await expect(apply(manager, proposal.id, true)).rejects.toThrow(/already has somebody/);
+    expect(cardOf(manager, proposal.id).status).toBe('draft');
+    for (const l of lines.slice(0, -1)) expect((getIndex().assignmentsByRole.get(l.roleId) ?? []).length).toBe(0);
+  });
+
+  it('a person the viewer may not see shows as "A consultant"', async () => {
+    const { getIndex } = await import('@/db/repository');
+    const { cardOf, share } = await import('@/services/proposals');
+    const { canSeePerson } = await import('@/services/rights');
+    const { proposal, deal, plan } = await newProposal(manager);
+    share(manager, proposal.id, [deal.accountLeadId]);
+    const al = { userId: deal.accountLeadId, role: 'account_lead' as const };
+    const card = cardOf(al, proposal.id);
+    plan.plan.forEach((l, i) => {
+      if (l.personId && !canSeePerson(getIndex(), al, l.personId)) expect(card.lines[i].person).toBe('A consultant');
+    });
+    expect(card.can.apply).toBe(false);
+    expect(card.can.decide).toBe(true);
   });
 });

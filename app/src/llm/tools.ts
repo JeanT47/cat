@@ -19,6 +19,7 @@ import { buildBriefing } from '@/services/briefing';
 import { draftForDeal } from '@/services/email';
 import { closenessFor, embeddingsConfigured, searchByMeaning } from '@/services/embeddings';
 import { createPlan } from '@/services/plans';
+import { createForPlan } from '@/services/proposals';
 import { canSeeCost, canSeeDealValue, isAvailable, visibleDeals, visiblePeople } from '@/services/rights';
 import type { ToolSpec } from './mistral';
 
@@ -222,14 +223,15 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'prepare_staffing_plan',
-    description: 'Prepare a draft staffing plan for a signed deal. It assigns nobody: give the user the link, they review it and click Apply.',
+    description: 'Prepare a draft staffing plan for a signed deal. It assigns nobody. The app shows it under your answer as a card with Apply and Share buttons: tell the user to review the card, never say it is applied.',
     parameters: { type: 'object', properties: { ...text('dealId', 'Deal id') }, required: ['dealId'] },
     roles: MANAGERS,
     run(args, viewer) {
       const dealId = str(args.dealId) ?? '';
       if (!visibleDeals(getIndex(), viewer).some((d) => d.id === dealId)) return { error: 'Unknown deal.' };
       const plan = createPlan(viewer, dealId);
-      return { planId: plan.id, link: `/plans/${plan.id}`, lines: plan.plan.length, note: 'Draft only: nothing is assigned until the user clicks Apply on the plan page.' };
+      const proposal = createForPlan(viewer, plan.id);
+      return { planId: plan.id, proposalId: proposal.id, link: `/validations/${proposal.id}`, lines: plan.plan.length, note: 'Draft only: nothing is assigned until the user clicks Apply on the card (or the page at the link), alone or after colleagues validated it.' };
     },
   },
   {

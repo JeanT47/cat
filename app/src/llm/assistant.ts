@@ -12,6 +12,8 @@ import { mistralModel, type ChatMessage, type ChatModel } from './mistral';
 import { runTool, toolsFor } from './tools';
 
 const MAX_ROUNDS = 5;
+/** Said to the model on its last round: the history is full of tool calls, so without this it keeps asking for more. */
+const WRAP_UP = 'You have no more tool calls. Answer now, briefly, with what the tools already returned. Say what you could not check.';
 
 const PERSONA: Record<Role, string> = {
   account_lead:
@@ -32,6 +34,8 @@ export interface TraceStep {
 export interface AssistantReply {
   text: string;
   trace: TraceStep[];
+  /** Proposals the tools prepared during this answer; the app shows each as a card with buttons. */
+  proposalIds: string[];
 }
 
 function systemPrompt(viewer: Viewer, skillId?: string): string {
@@ -44,7 +48,8 @@ function systemPrompt(viewer: Viewer, skillId?: string): string {
     'Rules: answer in English, briefly, with plain words. Use only numbers returned by tools; if a tool does not give it, say you do not know. ' +
       'Never invent people, deals or figures. You cannot change staffing yourself: you prepare plans, drafts and proposals, and the user confirms them on the page you link. ' +
       'Whenever you mention a deal, person, plan, draft or page, write it as a link in the form [name](/path) using the `link` returned by the tools (for example [Falabella: Document extraction](/deals/d001)). Never invent a path. ' +
-      'To act, prefer calling prepare_staffing_plan, draft_email or create_staffing_request, then give the link. Use search first when the user names something and you need its id.',
+      'To act, prefer calling prepare_staffing_plan, draft_email or create_staffing_request. A staffing plan appears under your answer as a card where the manager applies it or shares it with colleagues: say what you propose and that the card is below, never that it is done. Use search first when the user names something and you need its id. ' +
+      'Be economical: call the few tools you need (for "where could we staff these people", use find_candidates or list_available_people, not one call per person), then answer. Do not look up every person one by one.',
   ];
   const skill = skillId ? getSkill(skillId) : undefined;
   if (skill) parts.push(`Skill "${skill.name}": ${skill.instructions}`);
@@ -69,17 +74,22 @@ export async function ask(viewer: Viewer, history: { role: 'user' | 'assistant';
   const tools = toolsAllowed(viewer, skillId);
   const messages: ChatMessage[] = [{ role: 'system', content: systemPrompt(viewer, skillId) }, ...history];
   const trace: TraceStep[] = [];
+  const proposalIds: string[] = [];
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const reply = await model.complete(messages, tools);
-    if (reply.toolCalls.length === 0) return { text: reply.content, trace };
+    // On the last round the model gets no tools, so it must answer with what it has already found instead of asking for more.
+    const lastRound = round === MAX_ROUNDS - 1;
+    const reply = await model.complete(lastRound ? [...messages, { role: 'user', content: WRAP_UP }] : messages, lastRound ? [] : tools);
+    if (reply.content.trim() && (reply.toolCalls.length === 0 || lastRound)) return { text: reply.content, trace, proposalIds };
     messages.push({ role: 'assistant', content: reply.content, toolCalls: reply.toolCalls });
     for (const call of reply.toolCalls) {
       trace.push({ tool: call.name, arguments: call.arguments });
       const allowed = tools.some((t) => t.name === call.name);
       const result = allowed ? await runTool(call.name, call.arguments, viewer) : { error: `${call.name} is not available for this request.` };
+      const made = (result as { proposalId?: unknown } | undefined)?.proposalId;
+      if (typeof made === 'string' && !proposalIds.includes(made)) proposalIds.push(made);
       messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: JSON.stringify(result) });
     }
   }
-  return { text: 'I could not finish this in a reasonable number of steps. Please narrow the question.', trace };
+  return { text: 'I could not finish this in a reasonable number of steps. Please narrow the question.', trace, proposalIds };
 }

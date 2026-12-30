@@ -7,6 +7,7 @@ import { db } from './client';
 import { invalidateSnapshot } from './repository';
 import type { RuleSetting } from '@/domain/alerts/engine';
 import type { Alert } from '@/domain/alerts/types';
+import type { Decision, ProposalStatus } from '@/domain/proposals';
 import type { SkillScope, SkillStatus } from '@/domain/skills';
 import type { AlertAsk, AlertCase, ArchiveReason, CaseStatus, ReplyProposal } from '@/domain/alerts/workflow';
 import { RULES } from '@/domain/alerts/rules';
@@ -521,4 +522,94 @@ export function deleteVectors(kind: EmbeddingKind, itemIds: string[]): void {
 export function embeddingStamp(): string {
   const row = db().prepare('SELECT COUNT(*) AS n, COALESCE(MAX(updated_at), \'\') AS last FROM embeddings').get() as Row;
   return `${row.n}:${row.last}`;
+}
+
+
+// ---------- shared staffing proposals ----------
+
+export interface StoredProposal {
+  id: string;
+  planId: string;
+  dealId: string;
+  createdBy: string;
+  createdOn: string;
+  status: ProposalStatus;
+}
+
+export interface ProposalReview {
+  reviewer: string;
+  decision: Decision;
+  comment?: string;
+  decidedOn?: string;
+}
+
+export interface ProposalComment {
+  id: string;
+  author: string;
+  text: string;
+  onDay: string;
+}
+
+const toProposal = (r: Row): StoredProposal => ({ id: r.id, planId: r.plan_id, dealId: r.deal_id, createdBy: r.created_by, createdOn: r.created_on, status: r.status });
+
+/** Creates the proposal of a staffing plan, in "draft". `today` is the day in the app's own calendar. */
+export function createProposal(actor: string, today: string, planId: string, dealId: string): StoredProposal {
+  const id = newId('prop');
+  db().prepare('INSERT INTO proposals VALUES (?,?,?,?,?,?,?,?)').run(id, planId, dealId, actor, now(), today, 'draft', today);
+  audit(actor, 'proposal.create', id, { planId, dealId });
+  return getProposal(id) as StoredProposal;
+}
+
+/** One proposal by id, or undefined. */
+export function getProposal(id: string): StoredProposal | undefined {
+  const r = db().prepare('SELECT * FROM proposals WHERE id = ?').get(id) as Row | undefined;
+  return r && toProposal(r);
+}
+
+/** All proposals, newest first. */
+export function listProposals(): StoredProposal[] {
+  return (db().prepare('SELECT * FROM proposals ORDER BY created_at DESC, rowid DESC').all() as Row[]).map(toProposal);
+}
+
+/** The proposal already made for a plan, if any (a plan has at most one). */
+export function proposalOfPlan(planId: string): StoredProposal | undefined {
+  const r = db().prepare('SELECT * FROM proposals WHERE plan_id = ?').get(planId) as Row | undefined;
+  return r && toProposal(r);
+}
+
+/** Moves a proposal to a new status and writes an audit entry. */
+export function setProposalStatus(actor: string, today: string, id: string, status: ProposalStatus, action: string, detail: unknown = {}): void {
+  db().prepare('UPDATE proposals SET status = ?, updated_on = ? WHERE id = ?').run(status, today, id);
+  audit(actor, `proposal.${action}`, id, detail);
+}
+
+/** The answers asked from the invited people. */
+export function listReviews(proposalId: string): ProposalReview[] {
+  return (db().prepare('SELECT * FROM proposal_reviews WHERE proposal_id = ? ORDER BY rowid').all(proposalId) as Row[])
+    .map((r) => ({ reviewer: r.reviewer, decision: r.decision, comment: r.comment ?? undefined, decidedOn: r.decided_on ?? undefined }));
+}
+
+/** Replaces the invited people (everybody back to "pending"), for a first share or a new share after a refusal. */
+export function replaceReviews(proposalId: string, reviewers: string[]): void {
+  const conn = db();
+  conn.transaction(() => {
+    conn.prepare('DELETE FROM proposal_reviews WHERE proposal_id = ?').run(proposalId);
+    for (const reviewer of reviewers) conn.prepare('INSERT INTO proposal_reviews (proposal_id, reviewer, decision) VALUES (?,?,?)').run(proposalId, reviewer, 'pending');
+  })();
+}
+
+/** Records one invited person's answer. */
+export function saveReviewDecision(actor: string, today: string, proposalId: string, decision: Exclude<Decision, 'pending'>, comment?: string): void {
+  db().prepare('UPDATE proposal_reviews SET decision = ?, comment = ?, decided_on = ? WHERE proposal_id = ? AND reviewer = ?').run(decision, comment ?? null, today, proposalId, actor);
+  audit(actor, `proposal.${decision}`, proposalId, { comment });
+}
+
+export function listProposalComments(proposalId: string): ProposalComment[] {
+  return (db().prepare('SELECT * FROM proposal_comments WHERE proposal_id = ? ORDER BY at, rowid').all(proposalId) as Row[])
+    .map((r) => ({ id: r.id, author: r.author, text: r.text, onDay: r.on_day }));
+}
+
+export function addProposalComment(actor: string, today: string, proposalId: string, text: string): void {
+  db().prepare('INSERT INTO proposal_comments VALUES (?,?,?,?,?,?)').run(newId('pc'), proposalId, actor, text, now(), today);
+  audit(actor, 'proposal.comment', proposalId, {});
 }

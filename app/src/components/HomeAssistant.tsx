@@ -30,9 +30,16 @@ interface Props {
 
 export function HomeAssistant({ greeting, items, total, skills, suggestions, initialQuestion, configured }: Props) {
   const [incoming, setIncoming] = useState<IncomingQuestion>();
+  const [expanded, setExpanded] = useState(false);
 
   return (
     <div className="home-split">
+      {expanded ? (
+        <div className="card home-briefing collapsed row">
+          <span><b>{total}</b> alerts need a look</span>
+          <button type="button" className="btn small" onClick={() => setExpanded(false)}>Show alerts</button>
+        </div>
+      ) : (
       <div className="card home-briefing">
         <h2>{greeting}. Here is what matters today.</h2>
         {items.length === 0 && <p className="muted">Nothing needs your attention right now.</p>}
@@ -52,7 +59,8 @@ export function HomeAssistant({ greeting, items, total, skills, suggestions, ini
         </div>
         {total > items.length && <p className="small muted" style={{ marginTop: 10 }}>{total - items.length} more in <Link href="/alerts" style={{ textDecoration: 'underline' }}>Alerts</Link>.</p>}
       </div>
-      <ChatPanel skills={skills} suggestions={suggestions} initialQuestion={initialQuestion} incoming={incoming} configured={configured} />
+      )}
+      <ChatPanel skills={skills} suggestions={suggestions} initialQuestion={initialQuestion} incoming={incoming} configured={configured} expanded={expanded} onExpandedChange={setExpanded} />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { alertsFor, countByLevel } from '@/services/alerts';
 import { HOME, ROLE_LABEL, type CurrentUser } from '@/lib/session';
 import type { Role } from '@/domain/types';
 import { NavLink } from './NavLink';
+import { waitingForCount } from '@/services/proposals';
 
 interface NavItem {
   href: string;
@@ -19,6 +20,7 @@ const WORK: NavItem[] = [
   { href: '/deals', label: 'Deals & pipeline' },
   { href: '/people', label: 'People' },
   { href: '/requests', label: 'Staffing requests' },
+  { href: '/validations', label: 'Validations' },
   { href: '/ingest', label: 'Inbox (emails, meetings)' },
   { href: '/outbox', label: 'Outbox' },
   { href: '/slack', label: 'Slack' },
@@ -52,7 +54,8 @@ export function Shell({ viewer, children }: { viewer: CurrentUser; children: Rea
     id: u.id,
     label: `${u.name}, ${ROLE_LABEL[u.role]}${u.locationId ? ` (${ix.location.get(u.locationId)?.name})` : ''}`,
   }));
-  const menu = MENU[viewer.role];
+  const waiting = waitingForCount(viewer);
+  const menu = MENU[viewer.role].map((item) => (item.href === '/validations' && waiting > 0 ? { ...item, label: `Validations (${waiting})` } : item));
 
   return (
     <div className="shell">

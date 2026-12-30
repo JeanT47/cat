@@ -11,6 +11,21 @@ const DB_PATH = process.env.STAFFING_DB ?? path.join(process.cwd(), 'data', 'cat
  * `vector` holds float32 numbers, 4 bytes each; `text_hash` says which text the vector was made from.
  */
 const ADDED_TABLES = `
+-- Shared staffing proposals (doc 15): a plan the assistant prepared, validated together by the people it is shared with.
+-- status: draft | shared | approved | rejected | applied | cancelled. decision: pending | approved | rejected.
+CREATE TABLE IF NOT EXISTS proposals (
+  id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, deal_id TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+  created_on TEXT NOT NULL, status TEXT NOT NULL, updated_on TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS proposal_reviews (
+  proposal_id TEXT NOT NULL, reviewer TEXT NOT NULL, decision TEXT NOT NULL, comment TEXT, decided_on TEXT,
+  PRIMARY KEY (proposal_id, reviewer)
+);
+CREATE TABLE IF NOT EXISTS proposal_comments (
+  id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL, on_day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS proposal_comments_by_proposal ON proposal_comments (proposal_id);
+
 CREATE TABLE IF NOT EXISTS embeddings (
   kind TEXT NOT NULL, item_id TEXT NOT NULL, model TEXT NOT NULL, text_hash TEXT NOT NULL, vector BLOB NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (kind, item_id)

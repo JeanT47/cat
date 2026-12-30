@@ -4,6 +4,7 @@
  */
 import { getIndex } from '@/db/repository';
 import { applyAssignment, getPlan, savePlan, setPlanStatus, audit, type StaffingPlan } from '@/db/store';
+import { allocationOnDay } from '@/domain/capacity';
 import { addDays } from '@/domain/dates';
 import { rankCandidates, type Candidate } from '@/domain/match';
 import { closenessFor } from './embeddings';
@@ -46,8 +47,8 @@ export function createPlan(viewer: Viewer, dealId: string): StaffingPlan {
 
 const CAN_APPLY: Role[] = ['staffing_manager', 'leadership'];
 
-/** Applies one line of a plan after the user confirmed it. */
-export function applyPlanLine(viewer: Viewer, planId: string, roleId: string, personId: string): void {
+/** Checks that one line of a plan can be applied now, and returns what it needs. Throws a readable reason when it cannot. */
+export function checkPlanLine(viewer: Viewer, planId: string, roleId: string, personId: string) {
   if (!CAN_APPLY.includes(viewer.role)) throw new Error('Only a staffing manager can change staffing.');
   const ix = getIndex();
   const plan = getPlan(planId);
@@ -60,7 +61,16 @@ export function applyPlanLine(viewer: Viewer, planId: string, roleId: string, pe
   if (viewer.role === 'staffing_manager' && person.locationId !== viewer.locationId) {
     throw new Error('A staffing manager allocates people of his own location. Send a request to the other location instead.');
   }
-  if ((ix.assignmentsByRole.get(roleId) ?? []).length > 0) throw new Error('This role already has somebody.');
+  if ((ix.assignmentsByRole.get(roleId) ?? []).length > 0) throw new Error(`${person.name}: the role "${role.seniority} ${ix.skill.get(role.skillId)?.name}" already has somebody.`);
+  const startDay = deal.start > ix.snapshot.today ? deal.start : ix.snapshot.today;
+  if (allocationOnDay(ix, personId, startDay) + Math.round(role.fte * 100) > 100) throw new Error(`${person.name} is no longer free from ${startDay}.`);
+  return { plan, role, deal, person };
+}
+
+/** Applies one line of a plan after the user confirmed it. */
+export function applyPlanLine(viewer: Viewer, planId: string, roleId: string, personId: string): void {
+  const { plan, role, deal } = checkPlanLine(viewer, planId, roleId, personId);
+  const ix = getIndex();
   const today = ix.snapshot.today;
   const start = deal.start > today ? deal.start : today;
   const assignment = { personId, dealRoleId: roleId, start: start > deal.end ? deal.end : start, end: deal.end, allocationPct: Math.round(role.fte * 100) };

@@ -43,6 +43,7 @@ Rules that hold everywhere:
 | `/outbox`, `/outbox/new`, `/outbox/[id]` | all | Email drafts; simulate sending or send a test to the test inbox |
 | `/assistant` | all | Redirects to `/home` (keeps `?q=`) |
 | `/slack` | all (post: Staffing manager, Leadership) | Slack drafts and the simulated feed, filter by channel |
+| `/validations`, `/validations/[id]` | all | Staffing proposals made by or shared with the viewer: cards with Apply, Share, Approve, Refuse, Comment (doc 15) |
 | `/skills` | all | Review queue, skills you can run, your skills (edit, submit, switch off, history), create form (doc 14) |
 | `/ingest` | all | Inbox: paste an email or a meeting transcript (managers, Leadership; a sample meeting is one click away), accept/reject proposed changes |
 
@@ -67,6 +68,7 @@ All routes are `POST`, JSON in, JSON out. Errors return `{ "error": "..." }` wit
 | `/api/outbox/[id]/send` | Author of the message, Leadership; drafts only | `{ mode: simulate }` or `{ mode: test, confirmed: true }` | `simulate` marks it sent inside the app. `test` really sends to `TEST_EMAIL_TO` and is refused without `confirmed: true` | `{ ok }` |
 | `/api/chat` | all | `{ messages: [{role, content}], skillId? }` | One assistant turn (needs `MISTRAL_API_KEY`) | `{ text, trace: [{tool, arguments}] }` |
 | `/api/skills` | all | `{ action: 'save', id?, name, description, instructions, allowedTools[], allowedRoles[], scope }` or `{ action: 'submit' \| 'approve' \| 'reject' \| 'retire', id, note? }` | Saves a draft or makes one step of the life cycle (doc 14); rules in `domain/skills.ts`; errors come back as 400 with the reason | the skill |
+| `/api/proposals` | all | `{ action: 'share', id, reviewers[], note? }`, `{ action: 'approve' \| 'reject', id, comment? }`, `{ action: 'comment', id, text }`, `{ action: 'cancel', id }`, `{ action: 'apply', id, sendInfo }` | One step on a staffing proposal (doc 15); rules in `domain/proposals.ts`; errors come back as 400 with the reason | the updated card (and the result of an apply) |
 | `/api/ingest` | managers, Leadership (`extract`); all (`accept`, `reject`) | `{ action: extract, kind, text }` or `{ action: accept \| reject, id }` | `extract`: model reads the text (email or meeting) and saves **proposals** only: `deal_update` (status, probability, dates), `contract_extension`, `absence`, `staffing_request`. `accept` applies one proposal; all types except `staffing_request` are for managers/Leadership. A deal moved to *signed* drafts the `#new-deals` Slack message | `{ found }` or `{ ok }` |
 
 ## 4. Code map
@@ -103,7 +105,7 @@ All routes are `POST`, JSON in, JSON out. Errors return `{ "error": "..." }` wit
 | `repository.ts` | `getIndex()` loads and caches the snapshot; `invalidateSnapshot()` after writes |
 | `store.ts` | Every write: rule settings, alert states, requests, outbox, Slack messages, skills, plans, `applyAssignment`, `extendDeal`, `updateDeal`, `addAbsence`, proposed changes, `audit`, `listAudit` |
 
-Tables: reference data `locations, skills, sectors, people, clients, deals, deal_roles, assignments, absences, travel_legs, targets, users, meta`; app state `staffing_requests, alert_states, alert_rules, outbox, slack_messages, llm_skills, skill_reviews, proposed_changes, staffing_plans, audit_log`.
+Tables: reference data `locations, skills, sectors, people, clients, deals, deal_roles, assignments, absences, travel_legs, targets, users, meta`; app state `staffing_requests, alert_states, alert_rules, outbox, slack_messages, llm_skills, skill_reviews, proposals, proposal_reviews, proposal_comments, proposed_changes, staffing_plans, audit_log`.
 
 ### `services/` - what pages and tools need
 
@@ -129,6 +131,7 @@ Tables: reference data `locations, skills, sectors, people, clients, deals, deal
 | `briefing.ts` | `buildBriefing(viewer)`: the most important items for the home page (max 7, no model needed) |
 | `slack.ts` | `draftDealSigned`, `draftStaffedNotice`, `simulatePost`, `postForReal`, `slackRealConfigured` |
 | `assistant-page.ts` | Skills the viewer may run and example questions per role |
+| `proposals.ts` | Staffing proposals: card, share, validate together, apply with the information that goes out (doc 15) |
 | `skills.ts` | Skill life cycle: save draft, submit, review, retire, cards for the Skills page (doc 14) |
 
 ### `llm/` - assistant

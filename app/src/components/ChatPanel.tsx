@@ -5,12 +5,15 @@
  * A question can also arrive from outside the panel (`incoming`), for example from a briefing item.
  */
 import { useEffect, useRef, useState } from 'react';
+import type { ProposalCard } from '@/services/proposals';
+import { ProposalCardView } from './ProposalCard';
 import { RichText } from './RichText';
 
 interface Turn {
   role: 'user' | 'assistant';
   content: string;
   trace?: { tool: string }[];
+  proposals?: ProposalCard[];
 }
 
 /** A question sent from outside the panel; a new `id` sends it again. */
@@ -25,15 +28,24 @@ interface Props {
   initialQuestion?: string;
   incoming?: IncomingQuestion;
   configured: boolean;
+  /**
+   * When the page gives these two, the page decides what "expand" means (the home page shrinks the alerts and the chat takes their room).
+   * Without them the chat covers the whole screen.
+   */
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
 }
 
-export function ChatPanel({ skills, suggestions, initialQuestion, incoming, configured }: Props) {
+export function ChatPanel({ skills, suggestions, initialQuestion, incoming, configured, expanded, onExpandedChange }: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState(initialQuestion ?? '');
   const [skillId, setSkillId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [fullScreen, setFullScreen] = useState(false);
+  const [ownFullScreen, setOwnFullScreen] = useState(false);
+  const controlled = onExpandedChange !== undefined;
+  const fullScreen = controlled ? Boolean(expanded) : ownFullScreen;
+  const setFullScreen = (value: boolean) => (controlled ? onExpandedChange(value) : setOwnFullScreen(value));
   const logEnd = useRef<HTMLDivElement>(null);
   const turnsRef = useRef<Turn[]>([]);
   const lastIncoming = useRef(0);
@@ -51,13 +63,13 @@ export function ChatPanel({ skills, suggestions, initialQuestion, incoming, conf
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ messages: next.map(({ role, content }) => ({ role, content })), skillId: skillId || undefined }),
     });
-    const data = (await res.json()) as { text?: string; trace?: { tool: string }[]; error?: string };
+    const data = (await res.json()) as { text?: string; trace?: { tool: string }[]; proposals?: ProposalCard[]; error?: string };
     setBusy(false);
     if (data.error) {
       setError(data.error);
       return;
     }
-    turnsRef.current = [...next, { role: 'assistant', content: data.text ?? '', trace: data.trace }];
+    turnsRef.current = [...next, { role: 'assistant', content: data.text ?? '', trace: data.trace, proposals: data.proposals }];
     setTurns(turnsRef.current);
   }
 
@@ -82,7 +94,7 @@ export function ChatPanel({ skills, suggestions, initialQuestion, incoming, conf
   }, [fullScreen]);
 
   return (
-    <div className={`card chat-panel${fullScreen ? ' full' : ''}`}>
+    <div className={`card chat-panel${fullScreen ? (controlled ? ' expanded' : ' full') : ''}`}>
       {!configured && <p className="small" style={{ color: 'var(--warn)' }}>Free questions need a Mistral key (MISTRAL_API_KEY in app/.env.local). The briefing above and the rest of the app work without it.</p>}
       <div className="row chat-head">
         <b>Ask Cat&apos;s-Eye</b>
@@ -92,7 +104,7 @@ export function ChatPanel({ skills, suggestions, initialQuestion, incoming, conf
             {skills.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
-        <button type="button" className="btn small chat-full" onClick={() => setFullScreen(!fullScreen)}>{fullScreen ? 'Exit full screen (Esc)' : 'Full screen'}</button>
+        <button type="button" className="btn small chat-full" onClick={() => setFullScreen(!fullScreen)}>{fullScreen ? (controlled ? 'Back to alerts (Esc)' : 'Exit full screen (Esc)') : (controlled ? 'Expand' : 'Full screen')}</button>
       </div>
       <div className="chat-log">
         {turns.length === 0 && (
@@ -101,6 +113,7 @@ export function ChatPanel({ skills, suggestions, initialQuestion, incoming, conf
         {turns.map((t, i) => (
           <div key={i} className={`msg ${t.role}`}>
             <RichText text={t.content} />
+            {t.proposals?.map((p) => <ProposalCardView key={p.id} initial={p} />)}
             {t.trace && t.trace.length > 0 && <div className="small muted">Used: {t.trace.map((s) => s.tool).join(', ')}</div>}
           </div>
         ))}
