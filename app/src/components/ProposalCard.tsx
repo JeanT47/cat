@@ -39,7 +39,7 @@ export function ProposalCardView({ initial, showDealLink = true }: { initial: Ca
 
   const { can } = card;
   return (
-    <div className="card" style={{ margin: '8px 0', background: '#fff' }}>
+    <div className="card" style={{ margin: '8px 0', background: 'var(--card)' }}>
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
         <b>Staffing proposal{showDealLink ? <>: <Link href={`/deals/${card.dealId}`}>{card.dealName}</Link></> : null}</b>
         <span className={`badge ${TONE[card.status]}`}>{card.statusLabel}</span>

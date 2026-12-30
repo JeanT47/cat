@@ -344,7 +344,9 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
   .plan-stat { color: var(--text); }
   .plan-stat.on { background: var(--brand-soft); color: var(--brand-dark); }
   td, .list > * + *, .plan-row { border-color: var(--border); }
-  .bar { background: #3a3a3c; }
+  .bar, .swipe-parts .bar { background: #3a3a3c; }
+  .swipe-card { background: var(--card); border-color: var(--border); }
+  .swipe-side h3 { color: var(--text); }
   .msg.assistant { background: #2c2c2e; }
   .badge.ok { background: #123524; }
   .badge.warn { background: #3a2f0b; }
