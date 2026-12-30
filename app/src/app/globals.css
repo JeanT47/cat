@@ -136,29 +136,22 @@ details > summary { cursor: pointer; color: var(--brand-dark); }
 }
 @media (max-width: 860px) {
   .shell { grid-template-columns: 1fr; }
-  .sidebar { position: static; height: auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px 10px; overflow-x: auto; white-space: nowrap; }
+  .sidebar { position: sticky; top: 0; z-index: 20; height: auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px 10px; white-space: nowrap; }
   .logo { padding: 4px 10px 4px 4px; flex: none; }
-  .nav { display: flex; gap: 2px; flex: none; }
   .nav .section, .sidebar-foot { display: none; }
-  .nav a { padding: 6px 10px; }
   .main { padding: 0 14px 32px; }
-  .topbar { flex-wrap: wrap; gap: 8px; padding: 10px 0; position: static; }
+  .topbar { gap: 8px; padding: 10px 0; position: static; }
   .topbar .spacer { display: none; }
   .demo-banner { display: none; }
-  .topbar label { flex: 1 1 100%; min-width: 0; }
   .topbar select { width: 100%; min-width: 0; }
-  h1 { font-size: 20px; }
   .kpi .value { font-size: 22px; }
   table { min-width: 560px; }
-  .card { padding: 12px; }
   .tabs { overflow-x: auto; white-space: nowrap; }
   .chat-panel { height: calc(100vh - 80px); }
   input, select, textarea { font-size: 16px; } /* avoids the automatic zoom on iPhone */
 }
 @media (max-width: 520px) {
   .cols-4 { grid-template-columns: 1fr; }
-  .btn { padding: 8px 12px; }
-  .btn.small { padding: 6px 10px; }
 }
 
 /* ---- chat ---- */
@@ -170,9 +163,6 @@ details > summary { cursor: pointer; color: var(--brand-dark); }
 .empty { padding: 8px 0; margin: 0; }
 td .badge { vertical-align: middle; }
 @media (max-width: 520px) {
-  .btn, .btn.small, .chip, .tabs a { min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
-  .chip { padding: 6px 12px; }
-  input:not([type='checkbox']), select { min-height: 36px; }
   input[type='checkbox'] { width: 20px; height: 20px; }
   .row > .btn, .row > form { max-width: 100%; }
 }
@@ -245,7 +235,6 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
   .plan-filters-toggle { display: inline-flex; }
   .plan-filters { display: none; }
   .plan-filters.open { display: block; }
-  .plan .chip, .plan .btn.small { min-height: 38px; display: inline-flex; align-items: center; }
   .plan select, .plan input { min-height: 40px; }
   .plan-avail { flex-direction: column; align-items: stretch; }
   .plan-event { grid-template-columns: 96px 1fr; }
@@ -261,11 +250,10 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
 @media (max-width: 860px) { .plan-stats { display: grid; grid-template-columns: 1fr 1fr; } .plan-scroll { max-height: calc(100vh - 200px); } }
 .plan-stat { min-height: 38px; }
 
-/* ---- phone layout: menu button, one-line top bar, tables as cards ---- */
+/* ---- phone layout: bottom tab bar, folding filters, one-line top bar, tables as cards ---- */
 .tabbar, .sheet, .sheet-backdrop, .collapse-toggle { display: none; }
 .collapse { display: contents; }
 @media (max-width: 860px) {
-  .sidebar { position: sticky; top: 0; z-index: 20; }
   .sidebar .nav { display: none; }
   .main { padding-bottom: 96px; }
   .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: rgba(255, 255, 255, 0.86); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: 1px solid var(--border); }
@@ -278,7 +266,6 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
   .collapse-toggle { display: inline-flex; margin: 0 0 12px; }
   .collapse { display: none; }
   .collapse.open { display: block; }
-  .topbar { flex-wrap: nowrap; }
   .topbar .persona { flex: 1 1 0; min-width: 0; }
   .persona-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .bell { flex: none; white-space: nowrap; font-size: 12px; }
@@ -306,10 +293,6 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
   .sidebar { background: rgba(29, 22, 18, 0.82); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
 
   .card { border: 0; border-radius: 18px; padding: 16px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05); }
-  .card.sev-critical { border-left: 4px solid var(--bad); }
-  .card.sev-warning { border-left: 4px solid #d6a400; }
-  .card.sev-info { border-left: 4px solid var(--info); }
-
   .btn, .btn.small, .chip, .plan .btn.small, .plan .chip { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 999px; font-weight: 600; font-size: 15px; transition: transform .12s ease, opacity .12s ease; touch-action: manipulation; }
   .btn { padding: 0 20px; border: 0; background: #e9e6e3; color: var(--text); }
   .btn.small, .plan .btn.small { padding: 0 16px; font-size: 14px; }
