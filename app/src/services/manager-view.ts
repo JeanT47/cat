@@ -3,7 +3,7 @@
  * who is staffed or free, and which opportunities need people.
  */
 import { allocationOnDay } from '@/domain/capacity';
-import { addDays, weekdaysIn, weeksBetween } from '@/domain/dates';
+import { addDays, weeksBetween } from '@/domain/dates';
 import { rollOffs, type RollOff } from '@/domain/forecast';
 import type { Index } from '@/domain/index';
 import { rankCandidates, type Candidate } from '@/domain/match';
@@ -108,5 +108,3 @@ function findOpportunities(ix: Index, people: Person[], horizon: string): Opport
   }
   return result;
 }
-
-export const dealDays =(deal: Deal): number => weekdaysIn(deal);

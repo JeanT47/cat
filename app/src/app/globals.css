@@ -85,9 +85,6 @@ tr.click:hover { background: var(--brand-soft); cursor: pointer; }
 .badge.bad { background: #fbe3e0; color: var(--bad); }
 .badge.info { background: #e4edf9; color: var(--info); }
 .badge.brand { background: var(--brand-soft); color: var(--brand-dark); }
-.sev-critical { border-left: 4px solid var(--bad); }
-.sev-warning { border-left: 4px solid #d6a400; }
-.sev-info { border-left: 4px solid var(--info); }
 
 .btn { display: inline-block; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); cursor: pointer; font: inherit; }
 .btn:hover { border-color: var(--brand); }
@@ -209,11 +206,6 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
   .plan-field select { flex: 1; }
   .plan-zoom { margin-left: 0; }
   .plan-scroll { max-height: calc(100vh - 220px); }
-}
-@media (max-width: 520px) {
-  .grid.plan-kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
-  .plan-kpis .kpi .sub { display: none; }
-  .plan-kpis .kpi { padding: 10px; }
 }
 
 /* ---- planning: filters, availability, agenda ---- */

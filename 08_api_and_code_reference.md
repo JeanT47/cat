@@ -195,5 +195,4 @@ Found while documenting the code. None blocks the demo; all are candidates for t
 | Pipeline coverage | Free capacity ignores absences, holidays and contract % |
 | Audit | `saveProposedChange` (so the assistant's `create_staffing_request`) writes no audit entry; the human decision that follows does |
 | Alert follow-up | Answers to Slack questions are typed in by a person; nothing reads Slack yet. Tables added after the first release are created when the database opens but never altered: a change of columns needs `npm run seed` |
-| Dead code | `monthlyRevenue` (domain), `dealDays` (manager view), `planPeriodEnd` (plans) are not used |
 | Seed | `createDatabase` deletes the existing database file (that is its job); never call it on a database you want to keep |

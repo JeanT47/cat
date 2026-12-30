@@ -4,7 +4,6 @@
  */
 import { getIndex } from '@/db/repository';
 import { applyAssignment, getPlan, savePlan, setPlanStatus, audit, type StaffingPlan } from '@/db/store';
-import { addDays } from '@/domain/dates';
 import { rankCandidates, type Candidate } from '@/domain/match';
 import { closenessFor } from './embeddings';
 import { isSigned } from '@/domain/revenue';
@@ -70,5 +69,3 @@ export function applyPlanLine(viewer: Viewer, planId: string, roleId: string, pe
   const allFilled = plan.plan.every((line) => (getIndex().assignmentsByRole.get(line.roleId) ?? []).length > 0);
   if (allFilled) setPlanStatus(planId, 'applied');
 }
-
-export const planPeriodEnd =(start: string, days: number): string => addDays(start, days);
