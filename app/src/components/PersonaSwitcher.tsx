@@ -19,8 +19,8 @@ export function PersonaSwitcher({ current, options }: { current: string; options
   }
 
   return (
-    <label style={{ margin: 0 }}>
-      <span className="small muted">Viewing as </span>
+    <label className="persona" style={{ margin: 0 }}>
+      <span className="small muted persona-label">Viewing as </span>
       <select value={current} onChange={(e) => change(e.target.value)} style={{ display: 'inline-block', margin: 0 }}>
         {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
       </select>

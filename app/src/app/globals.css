@@ -260,3 +260,29 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
 .plan-stat.on { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-dark); }
 @media (max-width: 860px) { .plan-stats { display: grid; grid-template-columns: 1fr 1fr; } .plan-scroll { max-height: calc(100vh - 200px); } }
 .plan-stat { min-height: 38px; }
+
+/* ---- phone layout: menu button, one-line top bar, tables as cards ---- */
+.menu-toggle { display: none; }
+@media (max-width: 860px) {
+  .sidebar { position: sticky; top: 0; z-index: 20; flex-wrap: wrap; justify-content: space-between; overflow: visible; white-space: normal; }
+  .menu-toggle { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #4a3a2e; background: transparent; color: #f3e9de; font: inherit; cursor: pointer; }
+  .nav { display: none; }
+  .nav.open { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; max-height: calc(100vh - 70px); overflow-y: auto; }
+  .nav.open a { padding: 11px 10px; }
+  .topbar { flex-wrap: nowrap; }
+  .topbar .persona { flex: 1 1 0; min-width: 0; }
+  .persona-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bell { flex: none; white-space: nowrap; font-size: 12px; }
+  .bell-count { font-size: 12px; }
+}
+@media (max-width: 640px) {
+  table.stack { display: block; min-width: 0; }
+  table.stack thead, table.stack tr.stack-head { display: none; }
+  table.stack tbody, table.stack tr, table.stack td { display: block; }
+  table.stack tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  table.stack tr:last-child { border-bottom: 0; }
+  table.stack td { display: flow-root; padding: 3px 0; border: 0; text-align: right; overflow-wrap: anywhere; }
+  table.stack td.num { white-space: normal; }
+  table.stack td::before { content: attr(data-label); float: left; width: 38%; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; color: var(--muted); }
+  table.stack td[data-label='']::before { display: none; }
+}

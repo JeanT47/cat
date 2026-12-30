@@ -6,6 +6,8 @@ import { alertsFor, countByLevel } from '@/services/alerts';
 import { HOME, ROLE_LABEL, type CurrentUser } from '@/lib/session';
 import type { Role } from '@/domain/types';
 import { NavLink } from './NavLink';
+import { MobileMenu } from './MobileMenu';
+import { StackedTables } from './StackedTables';
 
 interface NavItem {
   href: string;
@@ -56,16 +58,17 @@ export function Shell({ viewer, children }: { viewer: CurrentUser; children: Rea
 
   return (
     <div className="shell">
+      <StackedTables />
       <aside className="sidebar">
         <Link href={HOME[viewer.role]} className="logo"><img src="/logo.svg" alt="" className="logo-eye" width={32} height={32} /> <span className="logo-text">Cat&apos;s-Eye</span></Link>
-        <nav className="nav">
+        <MobileMenu>
           {menu.map((item) => (
             <div key={item.href}>
               {item.section && <div className="section">{item.section}</div>}
               <NavLink href={item.href}>{item.label}</NavLink>
             </div>
           ))}
-        </nav>
+        </MobileMenu>
         <div className="sidebar-foot">Demo data only. Today is {ix.snapshot.today}.</div>
       </aside>
       <div className="main">
