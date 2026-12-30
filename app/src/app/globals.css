@@ -262,13 +262,22 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
 .plan-stat { min-height: 38px; }
 
 /* ---- phone layout: menu button, one-line top bar, tables as cards ---- */
-.menu-toggle { display: none; }
+.tabbar, .sheet, .sheet-backdrop, .collapse-toggle { display: none; }
+.collapse { display: contents; }
 @media (max-width: 860px) {
-  .sidebar { position: sticky; top: 0; z-index: 20; flex-wrap: wrap; justify-content: space-between; overflow: visible; white-space: normal; }
-  .menu-toggle { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid #4a3a2e; background: transparent; color: #f3e9de; font: inherit; cursor: pointer; }
-  .nav { display: none; }
-  .nav.open { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 100%; max-height: calc(100vh - 70px); overflow-y: auto; }
-  .nav.open a { padding: 11px 10px; }
+  .sidebar { position: sticky; top: 0; z-index: 20; }
+  .sidebar .nav { display: none; }
+  .main { padding-bottom: 96px; }
+  .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); background: rgba(255, 255, 255, 0.86); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-top: 1px solid var(--border); }
+  .tabbar a, .tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+  .tabbar .active { color: var(--brand); }
+  .sheet-backdrop { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.35); }
+  .nav.sheet { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: 8px; position: fixed; left: 0; right: 0; bottom: calc(61px + env(safe-area-inset-bottom)); z-index: 35; max-height: 70vh; overflow-y: auto; padding: 16px 14px; border-radius: 24px 24px 0 0; background: #1d1612; }
+  .nav.sheet a { padding: 14px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.08); }
+  .nav.sheet a.active { background: var(--brand); }
+  .collapse-toggle { display: inline-flex; margin: 0 0 12px; }
+  .collapse { display: none; }
+  .collapse.open { display: block; }
   .topbar { flex-wrap: nowrap; }
   .topbar .persona { flex: 1 1 0; min-width: 0; }
   .persona-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -295,9 +304,6 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
   h2 { font-size: 17px; letter-spacing: -0.01em; }
 
   .sidebar { background: rgba(29, 22, 18, 0.82); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); }
-  .menu-toggle { border: 0; border-radius: 999px; background: rgba(255, 255, 255, 0.14); font-weight: 600; min-height: 44px; }
-  .nav.open a { background: rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 14px 12px; }
-  .nav.open a.active { background: var(--brand); }
 
   .card { border: 0; border-radius: 18px; padding: 16px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05); }
   .card.sev-critical { border-left: 4px solid var(--bad); }
@@ -312,7 +318,7 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
   .chip.on, .plan .chip.on { background: var(--brand); color: #fff; }
   .chip.filter::after { content: '\00a0×'; color: inherit; }
   .bell { display: inline-flex; align-items: center; min-height: 44px; border: 0; }
-  .btn:active, .chip:active, .bell:active, .menu-toggle:active, .plan-stat:active { transform: scale(0.96); opacity: 0.75; }
+  .btn:active, .chip:active, .bell:active, .plan-stat:active { transform: scale(0.96); opacity: 0.75; }
   .btn:disabled { opacity: 0.4; transform: none; }
 
   .tabs { background: #e9e6e3; border: 0; border-radius: 12px; padding: 3px; gap: 2px; }
@@ -326,3 +332,34 @@ a.plan-bar:hover { filter: brightness(0.93); outline: 2px solid var(--brand); ou
 @media (max-width: 860px) and (prefers-reduced-motion: reduce) {
   .btn, .chip { transition: none; }
 }
+
+/* ---- phone: dark mode, follows the phone's setting (app pages only, not the landing page) ---- */
+@media (max-width: 860px) and (prefers-color-scheme: dark) {
+  body:has(.shell) { --bg: #000000; --card: #1c1c1e; --text: #f2f2f7; --muted: #a1a1a8; --border: #38383a; --brand-soft: #3a2414; --brand-dark: #ffa25c; --ok: #4cd08a; --warn: #f0c04a; --bad: #ff7b70; --info: #8ab4f8; background: #000; color-scheme: dark; }
+  body:has(.shell) .shell { --bg: #000000; }
+  .tabbar { background: rgba(28, 28, 30, 0.86); }
+  .btn, .chip, .plan .chip, .tabs, input:not([type='checkbox']), select, textarea { background: #2c2c2e; color: var(--text); }
+  .card input:not([type='checkbox']), .card select, .card textarea { background: #2c2c2e; }
+  .btn.primary, .chip.on, .plan .chip.on { background: var(--brand); color: #fff; }
+  .tabs a.active { background: #636366; }
+  .bell, .plan-stat { background: var(--card); }
+  .plan-stat { color: var(--text); }
+  .plan-stat.on { background: var(--brand-soft); color: var(--brand-dark); }
+  td, .list > * + *, .plan-row { border-color: var(--border); }
+  .bar { background: #3a3a3c; }
+  .msg.assistant { background: #2c2c2e; }
+  .badge.ok { background: #123524; }
+  .badge.warn { background: #3a2f0b; }
+  .badge.bad { background: #3f1a17; }
+  .badge.info { background: #182a45; }
+  .plan-avail, .plan-group, .plan-days span.weekend { background: #252527; }
+  .plan-bar { color: #211b16; }
+  .recharts-cartesian-grid line { stroke: #38383a; }
+  .recharts-line path[stroke='#211b16'], .recharts-line-dots [stroke='#211b16'] { stroke: #f2f2f7; }
+  .recharts-legend-item path[stroke='#211b16'] { stroke: #f2f2f7; }
+  .recharts-legend-item path[fill='#211b16'] { fill: #f2f2f7; }
+  .recharts-legend-item-text { color: #f2f2f7 !important; }
+  .recharts-default-tooltip { background: #2c2c2e !important; border-color: #38383a !important; }
+}
+/* A status label styled as a chip is not a button: keep it small. */
+@media (max-width: 860px) { span.chip { min-height: 0; padding: 2px 10px; font-size: 11px; } }

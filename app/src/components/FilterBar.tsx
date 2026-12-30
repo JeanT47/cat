@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { DIMENSIONS, groupLabel, type DimensionKey, type Filters } from '@/services/dimensions';
 import { periodPresets } from '@/services/period';
 import { href } from '@/lib/format';
+import { Collapse } from './Collapse';
 import type { Index } from '@/domain/index';
 import type { Period } from '@/domain/types';
 
@@ -24,7 +25,7 @@ export function FilterBar({ ix, basePath, period, dimension, filters }: Props) {
     href(basePath, { from: period.start, to: period.end, dim: dimension, ...filterParams, ...over });
 
   return (
-    <div>
+    <Collapse active={Object.keys(filters).length}>
       <div className="chips">
         <span className="small muted">Period</span>
         {present.map((p) => (
@@ -55,7 +56,7 @@ export function FilterBar({ ix, basePath, period, dimension, filters }: Props) {
           <Link href={href(basePath, { from: period.start, to: period.end, dim: dimension })} className="chip">Clear all</Link>
         </div>
       )}
-    </div>
+    </Collapse>
   );
 }
 

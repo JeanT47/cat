@@ -39,6 +39,7 @@ export default async function AlertsPage({ searchParams }: { searchParams: Promi
     </>
   );
 }
+import { Collapse } from '@/components/Collapse';
 
 const OPEN_STAGES: AlertStage[] = ['new', 'seen', 'waiting', 'replied', 'no_reply'];
 const ARCHIVE_NOTE: Record<string, string> = { cleared: 'archived automatically: the cause is gone', aged: `archived automatically after ${ARCHIVE_AFTER_DAYS} days` };
@@ -54,6 +55,7 @@ function AlertList({ viewer, view, severity, rule, stage }: { viewer: Awaited<Re
 
   return (
     <>
+      <Collapse active={[severity, rule, stage].filter(Boolean).length}>
       <div className="chips">
         <Link href={link({ severity: undefined })} className={`chip ${!severity ? 'on' : ''}`}>All ({base.length})</Link>
         {(['critical', 'warning', 'info'] as const).map((s) => (
@@ -73,6 +75,7 @@ function AlertList({ viewer, view, severity, rule, stage }: { viewer: Awaited<Re
           ))}
         </div>
       )}
+      </Collapse>
       {shown.length === 0 && <div className="card muted">Nothing here.</div>}
       {shown.slice(0, MAX_SHOWN).map((a) => {
         const proposals = proposalsFor(viewer, a).map((p) => {

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { Collapse } from '@/components/Collapse';
 import { Kpi, PageTitle } from '@/components/ui';
 import { getIndex } from '@/db/repository';
 import { flatten, href, pct, usd } from '@/lib/format';
@@ -33,6 +34,7 @@ export default async function LeadershipClientsPage({ searchParams }: { searchPa
   return (
     <>
       <PageTitle title={`Clients: ${place}`} sub="Revenue of the last 12 months, margin and open roles per client. Click a client to see its deals." />
+      <Collapse active={locationId ? 1 : 0}>
       <div className="chips">
         <span className="small muted">Location</span>
         <Link href={link({ location: undefined })} className={`chip ${!locationId ? 'on' : ''}`}>All</Link>
@@ -42,6 +44,7 @@ export default async function LeadershipClientsPage({ searchParams }: { searchPa
         <span className="small muted">Sort by</span>
         {SORTS.map((s) => <Link key={s.key} href={link({ sort: s.key === 'revenue' ? undefined : s.key })} className={`chip ${s.key === sort ? 'on' : ''}`}>{s.label}</Link>)}
       </div>
+      </Collapse>
       <div className="grid cols-4" style={{ marginBottom: 14 }}>
         <Kpi label="Clients" value={clients.length} sub={`With deals in ${place}`} />
         <Kpi label="Revenue, 12 months" value={usd(view.totalRevenue)} sub="Signed deals" />
